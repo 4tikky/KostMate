@@ -78,9 +78,17 @@ The backup argument can be omitted if all sources already exist under
 `datasets/raw` or `datasets/restored`. The cleaner writes per-source YOLO exports,
 `summary.csv`, and `issues.csv` under a new output directory in
 `datasets/processed`. For reruns, pass a new `--output` path.
-It removes repeated identical valid box rows in derived labels.
-Missing, empty or invalid labels, unreadable images, shared label stems and
-high-IoU boxes of different classes require review. Those images remain
-in the raw export and are omitted from the derived copy. The CSV identifies
-files and row numbers for review. Orphan labels are listed in the same CSV.
-Class IDs and source split membership are preserved.
+It preserves valid boxes and converts simple normalized YOLO polygons to tight
+bounding boxes. It removes repeated identical valid annotations. Missing, empty
+or invalid labels, unreadable images, shared label stems, distinct annotations
+that produce the same box, and high-IoU boxes of different classes require review.
+Those images remain in the raw export and are omitted from the derived copy.
+`issues.csv` identifies the files and row numbers for review. Class IDs and
+source split membership are preserved.
+
+`summary.csv` counts valid original boxes, polygon-shaped rows, validated
+conversions, recovered images and remaining invalid rows. `class_distribution.csv`
+compares original and emitted class counts. The pipeline checks the derived
+labels again with the strict bounding-box validator and records the result in
+`structural_audit.csv`. Review the side-by-side previews and use the final Colab
+cell to package the reports and previews into a ZIP.
