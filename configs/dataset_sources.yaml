@@ -1,0 +1,25 @@
+# URL paths are supplied by the brief. Confirm identity on Universe or in API metadata.
+# After reviewing the source, add version (positive integer), license, attribution,
+# version_evidence, license_evidence, and optionally original_images, augmented_images.
+# Approved mappings use raw label keys and {target, decision, reason, additional_annotation}.
+sources:
+  - id: supermarket_items
+    category: food_pantry
+    url: https://universe.roboflow.com/endexspace/supermarket-items-yolov7
+    access_error: 'Universe curl (56) and API ProxyError (CONNECT HTTP 403)'
+  - id: grocery_items
+    category: food_pantry
+    url: https://universe.roboflow.com/nadhirahs/grocery-items-obs1y-hopml
+    access_error: 'Universe curl (56) and API ProxyError (CONNECT HTTP 403)'
+  - id: skincare_detection
+    category: beauty_skincare
+    url: https://universe.roboflow.com/fluffy-fuv4j/skincare-detection-kpjso
+    access_error: 'Universe curl (56) and API ProxyError (CONNECT HTTP 403)'
+  - id: cosmetic_products
+    category: beauty_skincare
+    url: https://universe.roboflow.com/cosmeticproductfyp/cosmetic_products_yolo-fccyr
+    access_error: 'Universe curl (56) and API ProxyError (CONNECT HTTP 403)'
+  - id: personal_care
+    category: daily_essentials
+    url: https://universe.roboflow.com/lab-9figi/personal-care-products
+    access_error: 'Universe curl (56) and API ProxyError (CONNECT HTTP 403)'

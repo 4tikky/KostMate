@@ -1,0 +1,4 @@
+Pillow>=11,<14
+PyYAML>=6,<7
+matplotlib>=3.9,<4
+requests>=2.32,<3
