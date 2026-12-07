@@ -1,0 +1,25 @@
+# Phase 2A counts supplied by the user, before mapping or group deduplication.
+candidates:
+  food_pantry: {apple: 977, banana: 1755, egg: 1770, milk: 2539, rice: 566, bread: 898, tomato: 2496, potato: 2379, onion: 1335, cooking_oil: 695}
+  beauty_skincare: {sunscreen: 436, moisturizer: 578, serum: 372, lipstick: 161}
+  daily_essentials: {shampoo: 91, soap: 69, toothpaste: 67, toothbrush: 125}
+# Suggestions only. Match exact source labels in mappings after inspection.
+suggestions: {eggs: egg, oil: cooking_oil}
+# dataset: {exact label: {decision: include, target: apple, evidence: "review record"}}
+# Use decision: exclude with evidence for explicitly reviewed non-target labels.
+mappings: {}
+# dataset: {classes: [apple, banana], evidence: "review of complete labeling or absence"}
+source_coverage: {}
+# dataset: {train/images/file.jpg: {classes: [apple], evidence: "image review"}}
+# Per-image entries take precedence. Use exclude: true to quarantine a scene.
+image_review: {}
+# Dataset-specific regex with named group (?P<session>...). Match relative image paths.
+session_patterns: {}
+# Optional regexes with (?P<original>...) for known derivatives (train only).
+augmentation_patterns: {}
+mvp_classes: []  # Optional reviewed subset. Empty uses measured group thresholds.
+seed: 26
+near_threshold: 5
+moderate_group_cap: 450
+min_mvp_groups: 60
+min_mvp_eval_groups: 8

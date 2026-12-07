@@ -92,3 +92,46 @@ compares original and emitted class counts. The pipeline checks the derived
 labels again with the strict bounding-box validator and records the result in
 `structural_audit.csv`. Review the side-by-side previews and use the final Colab
 cell to package the reports and previews into a ZIP.
+
+## Phase 2B dataset preparation
+
+Open [the Phase 2B notebook](notebooks/03_dataset_preparation.ipynb) in Colab from
+this revision. The notebook locates an existing Phase 2A cleaned export or
+validates and restores `MyDrive/KostMate/phase2a/datasets_cleaned.zip`.
+Use the original Phase 1 `duplicate_report.csv` when available and point
+`KOSTMATE_PHASE1_DUPLICATES` to it if stored outside the default reports locations.
+The pipeline computes new groups on the Phase 2A retained images in every run.
+
+1. Run with [the default configuration](configs/phase2b.yaml) to inventory source
+   classes and view representative annotations. The 18 box counts in the YAML
+   are the supplied Phase 2A candidate totals.
+2. Copy the YAML and record semantic mapping evidence for each relevant exact
+   source label, including exclusions. Confirm fitness for Indonesian kos photos
+   and review target annotation completeness for the proposed class set by
+   source or individual image. Unknown mappings and incomplete coverage keep
+   affected images out of candidate exports. Use the review preview index and
+   spot-check mixed scenes before approving source-wide coverage.
+3. Inspect exact and perceptual duplicate candidates, cross-source matches,
+   filename lineages and skincare video/session filenames. Add reviewed regex
+   rules with named `session` or `original` capture groups when supported by
+   source filenames. Keep the five Phase 2A skincare exceptions in their
+   existing quarantine until manual review.
+4. Run with the reviewed config. Compare full, moderate, and MVP candidates using
+   boxes, images, groups, co-occurrence and achieved split counts. Review scene
+   diversity, class coverage in both evaluation splits and the report's architecture
+   trade-offs. Collect missing independent samples before approval where needed.
+5. Export reports and previews. To promote a candidate to a versioned folder
+   under `datasets/final/`, explicitly enter its verified digest in the notebook.
+   Optionally back up the approved folder to Drive. Keep the independent
+   boarding-house evaluation set separate.
+
+Local inventory or candidate preparation, using a new output path on each run:
+
+```sh
+.venv/bin/python -m scripts.prepare_dataset \
+  --raw /path/to/phase2a/datasets \
+  --config configs/phase2b.yaml \
+  --output datasets/processed/phase2b/review   --phase1-duplicates /path/to/phase1/duplicate_report.csv
+```
+
+Omit the last flag if the historical duplicate CSV is unavailable.
