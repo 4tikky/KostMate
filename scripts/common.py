@@ -7,6 +7,8 @@ SOURCES = ROOT / "configs/dataset_sources.yaml"
 RAW = ROOT / "datasets/raw"
 REPORTS = ROOT / "reports"
 CANDIDATES = ROOT / "configs/class_candidates.yaml"
+SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
+SPLITS = {"train": "train", "valid": "val", "val": "val", "test": "test"}
 
 
 def read_yaml(path):

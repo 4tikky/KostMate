@@ -6,13 +6,10 @@ from pathlib import Path
 from PIL import Image
 from yaml import YAMLError
 
-from scripts.common import CANDIDATES, RAW, REPORTS, SOURCES, read_yaml
+from scripts.common import CANDIDATES, RAW, REPORTS, SOURCES, SPLITS, SUFFIXES, read_yaml
 from scripts.detect_duplicates import duplicate_groups, mirrored_hash, signatures
 from scripts.generate_report import generate
 from scripts.validate_annotations import overlapping_classes, validate
-
-SUFFIXES = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"}
-SPLITS = {"train": "train", "valid": "val", "val": "val", "test": "test"}
 
 
 def inspect(source, root, records, issues):

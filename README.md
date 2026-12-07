@@ -57,3 +57,30 @@ project and data upload instructions. The notebook runs the same commands as the
 Run the isolated, temporary-fixture checks with
 `.venv/bin/python -m unittest discover -s tests -v`. Keep raw files and derived
 previews private unless their licenses permit distribution.
+
+## Phase 2A annotation cleaning
+
+Run [the Colab notebook](notebooks/02_annotation_cleaning.ipynb) from a checkout
+containing the Phase 2A scripts. It uses a complete existing raw tree first.
+Otherwise it mounts Google Drive and validates `MyDrive/KostMate/datasets_raw.zip`
+before extracting a separate local copy. The checksum option accepts a trusted
+SHA-256 if one was recorded. Archive CRC checks detect accidental corruption.
+Set `KOSTMATE_RAW_DIR` for a custom local dataset root.
+
+For a local backup, resolve the raw root and pass it to the cleaner:
+
+```sh
+raw=$(.venv/bin/python -m scripts.restore_datasets --archive /path/to/datasets_raw.zip) &&
+  .venv/bin/python -m scripts.clean_annotations --raw "$raw"
+```
+
+The backup argument can be omitted if all sources already exist under
+`datasets/raw` or `datasets/restored`. The cleaner writes per-source YOLO exports,
+`summary.csv`, and `issues.csv` under a new output directory in
+`datasets/processed`. For reruns, pass a new `--output` path.
+It removes repeated identical valid box rows in derived labels.
+Missing, empty or invalid labels, unreadable images, shared label stems and
+high-IoU boxes of different classes require review. Those images remain
+in the raw export and are omitted from the derived copy. The CSV identifies
+files and row numbers for review. Orphan labels are listed in the same CSV.
+Class IDs and source split membership are preserved.
