@@ -7,6 +7,7 @@ import json
 import shutil
 import tempfile
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
@@ -52,6 +53,43 @@ def inventory(raw, ids):
                                  boxes=[(classes[c], *coords) for c, *coords in boxes],
                                  sha256=exact, dhash=perceptual, mirror=mirror))
     return rows, catalogs
+
+
+@dataclass
+class PreparationCache:
+    """Runtime cache with input and settings checks before reviewed materialization."""
+    key: tuple = ()
+    rows: list | None = None
+    catalogs: dict | None = None
+    groups: dict | None = None
+    prior_matched: int = 0
+
+    def load(self, raw, ids, config, prior=None):
+        paths = []
+        for dataset in ids:
+            manifest = dataset_manifest(raw / dataset)
+            paths.append(manifest)
+            for _, _, pairs, labels in split_pairs(manifest.parent):
+                paths.extend(sorted({path for image, label in pairs for path in (image, label)} | labels))
+        stamps = []
+        for path in paths:
+            if path.is_file():
+                stat = path.stat()
+                stamps.append((str(path), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+            else:
+                stamps.append((str(path), None, None, None))
+        inputs = (str(raw.resolve()), tuple(ids), tuple(stamps))
+        grouping = json.dumps({key: config.get(key) for key in (
+            "near_threshold", "session_patterns", "augmentation_patterns")}, sort_keys=True)
+        key = inputs, grouping, (str(prior), digest(prior)) if prior else None
+        if self.key != key:
+            if not self.key or self.key[0] != inputs:
+                self.rows, self.catalogs = inventory(raw, ids)
+            else:
+                self.rows = [dict(row) for row in self.rows]
+            self.groups, self.prior_matched = assign_groups(self.rows, config, prior)
+            self.key = key
+        return self.rows, self.catalogs, self.groups, self.prior_matched
 
 
 def mapping_catalog(catalogs, config, targets):
@@ -373,7 +411,7 @@ def recommend(directory, rows, emitted, comparison, splits, prior_matched, stage
     (directory / "phase2b_report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
-def prepare(raw, output, ids, config, prior=None):
+def prepare(raw, output, ids, config, prior=None, *, cache=None):
     raw, output = raw.resolve(), output.resolve()
     final_root = (ROOT / "datasets/final").resolve()
     if (output.is_relative_to(raw) or raw.is_relative_to(output) or output.exists()
@@ -385,12 +423,11 @@ def prepare(raw, output, ids, config, prior=None):
     for section in ("mappings", "source_coverage", "image_review", "session_patterns", "augmentation_patterns"):
         if unknown := set(config.get(section, {})) - set(ids):
             raise ValueError(f"{section} uses unknown source IDs: {sorted(unknown)}")
-    rows, catalogs = inventory(raw, ids)
+    rows, catalogs, groups, prior_matched = (cache or PreparationCache()).load(raw, ids, config, prior)
     known_images = {(row["dataset"], row["image"]) for row in rows}
     for dataset, overrides in config.get("image_review", {}).items():
         if unknown := {path for path in overrides if (dataset, path) not in known_images}:
             raise ValueError(f"{dataset}: image review references unknown files: {sorted(unknown)}")
-    groups, prior_matched = assign_groups(rows, config, prior)
     mappings, mapping_rows = mapping_catalog(catalogs, config, targets)
     approved = {target for status, target in mappings.values() if status == "include"}
     seed = config["seed"]

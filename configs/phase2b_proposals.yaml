@@ -1,0 +1,17 @@
+# Suggestions only. The notebook generates a full source-label catalog from data.yaml.
+aliases:
+  eggs: egg
+  apples: apple
+  bananas: banana
+  tomatoes: tomato
+  potatoes: potato
+  onions: onion
+  sun_screen: sunscreen
+  moisturiser: moisturizer
+  lip_stick: lipstick
+  tooth_paste: toothpaste
+  tooth_brush: toothbrush
+  oil: cooking_oil
+  cooking_oils: cooking_oil
+ambiguous_targets: [cooking_oil, milk, rice, bread, egg, sunscreen, moisturizer, serum, lipstick, shampoo, soap, toothpaste, toothbrush]
+mvp_max_per_category: {food_pantry: 4, beauty_skincare: 2, daily_essentials: 2}

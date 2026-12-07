@@ -2,6 +2,7 @@
 import csv
 import random
 import re
+from pathlib import PurePosixPath
 from collections import Counter, defaultdict
 
 from scripts.detect_duplicates import duplicate_groups
@@ -12,25 +13,27 @@ SPLIT_RATIOS = {"train": .70, "val": .15, "test": .15}
 def lineage(row, config):
     stem = row["path"].stem
     base = re.sub(r"\.rf\.[a-zA-Z0-9]+$", "", stem)
-    base = re.sub(r"_(?:jpg|jpeg|png|webp|bmp|tif|tiff)$", "", base, flags=re.I)
-    augmented = re.search(r"(?i)[_-](?:aug(?:mented)?|flip|rotate|rotated|crop|mosaic|blur|brightness)(?:[_-]?\d+)?$", base)
-    original = base[:augmented.start()] if augmented else base
+    roboflow = base != stem
+    if roboflow:
+        base = re.sub(r"_(?:jpg|jpeg|png|webp|bmp|tif|tiff)$", "", base, flags=re.I)
+    suffix = re.search(r"(?i)[_-](?:aug(?:mented)?|flip|rotate|rotated|crop|mosaic|blur|brightness)(?:[_-]?\d+)?$", base)
+    original = base[:suffix.start()] if suffix else base
     for pattern in config.get("augmentation_patterns", {}).get(row["dataset"], []):
         match = re.search(pattern, row["image"])
         if match:
-            original, augmented = match["original"], match
+            original, suffix = match["original"], match
             break
+    path = PurePosixPath(row["image"])
+    folder = path.parts[2:-1] if len(path.parts) >= 3 and path.parts[1] == "images" else path.parts[:-1]
     keys = []
-    if base != stem or augmented:
-        keys.append(("filename_lineage", original.casefold()))
     known_frame = re.fullmatch(r"(.+?)[_-](?:frame|frm)[_-]?\d+", original, re.I)
     if known_frame:
-        keys.append(("capture_session", known_frame[1].casefold()))
+        keys.append(("capture_session", (folder, known_frame[1].casefold())))
     for pattern in config.get("session_patterns", {}).get(row["dataset"], []):
         match = re.search(pattern, row["image"])
         if match:
-            keys.append(("capture_session", match["session"].casefold()))
-    return keys, bool(augmented)
+            keys.append(("capture_session", ("reviewed_rule", match["session"].casefold())))
+    return keys, bool(suffix), (folder, original.casefold()), bool(suffix or roboflow)
 
 
 def assign_groups(rows, config, prior=None):
@@ -51,18 +54,24 @@ def assign_groups(rows, config, prior=None):
             reasons[a].update(reasons.pop(b, ()))
         reasons[a].update(reason.split("+"))
 
-    matches = {}
+    matches, filename_buckets = {}, defaultdict(list)
     for i, row in enumerate(rows):
-        keys, row["augmented"] = lineage(row, config)
-        # Index every stem so an explicitly marked derivative can find its original.
-        base = re.sub(r"\.rf\.[a-zA-Z0-9]+$", "", row["path"].stem)
-        base = re.sub(r"_(?:jpg|jpeg|png|webp|bmp|tif|tiff)$", "", base, flags=re.I)
-        keys.append(("filename_lineage", base.casefold()))
+        keys, row["augmented"], family, marked = lineage(row, config)
+        filename_buckets[row["dataset"], family].append((i, marked))
+        row["lineage_key"] = "/".join((*family[0], family[1]))
+        row["lineage_marked"] = marked
+        row["session_keys"] = [str(key) for kind, key in keys if kind == "capture_session"]
         for kind, key in set(keys):
             token = row["dataset"], kind, key
             if token in matches:
                 link(i, matches[token], kind)
             matches.setdefault(token, i)
+    for members in filename_buckets.values():
+        marked = any(flag for _, flag in members)
+        for i, _ in members:
+            rows[i]["unmarked_name_collision"] = len(members) > 1 and not marked
+            if marked and len(members) > 1:
+                link(members[0][0], i, "filename_lineage")
     leaders = {}
     for match in duplicate_groups(rows, config.get("near_threshold", 5)):
         i = by_id[match["dataset"], match["image"]]
@@ -75,7 +84,10 @@ def assign_groups(rows, config, prior=None):
         with prior.open(newline="", encoding="utf-8-sig") as stream:
             for match in csv.DictReader(stream):
                 i = by_id.get((match["dataset"], match["image"]))
-                found = hashes.get((match["dataset"], match.get("sha256")), [])
+                expected = match.get("sha256")
+                if i is not None and expected and rows[i]["sha256"] != expected:
+                    i = None
+                found = hashes.get((match["dataset"], expected), [])
                 if i is None and len(found) == 1:
                     i = found[0]
                 if i is not None:
