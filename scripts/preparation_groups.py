@@ -29,10 +29,19 @@ def lineage(row, config):
     known_frame = re.fullmatch(r"(.+?)[_-](?:frame|frm)[_-]?\d+", original, re.I)
     if known_frame:
         keys.append(("capture_session", (folder, known_frame[1].casefold())))
+    if row["dataset"] == "skincare_detection":
+        # Recognize explicit video IDs, never an arbitrary common filename prefix.
+        video = re.fullmatch(r"((?:.*[_-])?video[_-]?\d+|.+\.(?:mp4|mov|avi|mkv))"
+                             r"[_-](?:(?:frame|frm)[_-]?)?\d+", original, re.I)
+        if video:
+            keys = [("capture_session", (folder, video[1].casefold()))]
     for pattern in config.get("session_patterns", {}).get(row["dataset"], []):
         match = re.search(pattern, row["image"])
         if match:
             keys.append(("capture_session", ("reviewed_rule", match["session"].casefold())))
+    manual = config.get("video_assignments", {}).get(row["dataset"], {}).get(row["image"])
+    if manual:
+        keys.append(("capture_session", ("reviewed_video", manual.casefold())))
     return keys, bool(suffix), (folder, original.casefold()), bool(suffix or roboflow)
 
 

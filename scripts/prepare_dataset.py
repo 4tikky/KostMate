@@ -80,7 +80,7 @@ class PreparationCache:
                 stamps.append((str(path), None, None, None))
         inputs = (str(raw.resolve()), tuple(ids), tuple(stamps))
         grouping = json.dumps({key: config.get(key) for key in (
-            "near_threshold", "session_patterns", "augmentation_patterns")}, sort_keys=True)
+            "near_threshold", "session_patterns", "augmentation_patterns", "video_assignments")}, sort_keys=True)
         key = inputs, grouping, (str(prior), digest(prior)) if prior else None
         if self.key != key:
             if not self.key or self.key[0] != inputs:
@@ -351,6 +351,14 @@ def recommend(directory, rows, emitted, comparison, splits, prior_matched, stage
     choice = viable[0] if viable else None
     selected = sorted({box[0] for row in emitted.get(choice, []) for box in row["mapped"]})
     notes = ["# Phase 2B recommendation", ""]
+    if stage_config.get("custom_mvp_only"):
+        missing = set(stage_config["mvp_classes"]) - {
+            box[0] for row in emitted.get("mvp", []) for box in row["mapped"]
+        }
+        if missing:
+            notes += ["**Custom MVP coverage is incomplete.** Missing classes: "
+                      + ", ".join(sorted(missing)) + ".", ""]
+            choice = None
     if choice:
         notes += [f"Review **{choice}** first. Its emitted classes are {', '.join(selected)}.",
                   "These classes have measured groups in all three splits. Confirm their visual "
@@ -359,8 +367,8 @@ def recommend(directory, rows, emitted, comparison, splits, prior_matched, stage
                      for r in splits if r["variant"] == choice and r["class_name"] == name)
                   for name in selected]
     else:
-        notes += ["**Hold final training approval.** No reviewed candidate currently has image and class "
-                  "coverage in all three splits. Inspect pending mapping, scene coverage and split reports."]
+        notes += ["**Hold final training approval.** No reviewed candidate currently meets the requested image and class "
+                  "coverage. Inspect pending mapping, scene coverage and split reports."]
     notes += ["", "## Architecture", ""]
     if choice:
         notes += ["Start the architecture review with one YOLO26n if the mixed-scene labels and "
@@ -420,7 +428,7 @@ def prepare(raw, output, ids, config, prior=None, *, cache=None):
     targets = {name for group in config["candidates"].values() for name in group}
     if not targets:
         raise ValueError("Configure at least one target class")
-    for section in ("mappings", "source_coverage", "image_review", "session_patterns", "augmentation_patterns"):
+    for section in ("mappings", "source_coverage", "image_review", "session_patterns", "augmentation_patterns", "video_assignments"):
         if unknown := set(config.get(section, {})) - set(ids):
             raise ValueError(f"{section} uses unknown source IDs: {sorted(unknown)}")
     rows, catalogs, groups, prior_matched = (cache or PreparationCache()).load(raw, ids, config, prior)
@@ -428,6 +436,10 @@ def prepare(raw, output, ids, config, prior=None, *, cache=None):
     for dataset, overrides in config.get("image_review", {}).items():
         if unknown := {path for path in overrides if (dataset, path) not in known_images}:
             raise ValueError(f"{dataset}: image review references unknown files: {sorted(unknown)}")
+    for dataset, assignments in config.get("video_assignments", {}).items():
+        if any((dataset, path) not in known_images or not isinstance(video, str) or not video.strip()
+               for path, video in assignments.items()):
+            raise ValueError(f"{dataset}: video assignments must reference known images and non-empty IDs")
     mappings, mapping_rows = mapping_catalog(catalogs, config, targets)
     approved = {target for status, target in mappings.values() if status == "include"}
     seed = config["seed"]
@@ -459,7 +471,7 @@ def prepare(raw, output, ids, config, prior=None, *, cache=None):
     }
     mvp, mvp_excluded = select(rows, mappings, mvp_names, config)
     mvp = moderately_balance(deduplicate_exact(mvp, mvp_excluded), config["moderate_group_cap"], seed)
-    methods = dict(full=full, moderate=moderate, mvp=mvp)
+    methods = {"mvp": mvp} if config.get("custom_mvp_only") else dict(full=full, moderate=moderate, mvp=mvp)
     input_exclusions = dict(full=full_excluded, moderate=full_excluded, mvp=mvp_excluded)
     before = distribution(rows, "boxes", "original")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -560,6 +572,9 @@ def promote(candidate, final, approved_digest):
     if {row["split"] for row in records} != set(SPLIT_RATIOS):
         raise ValueError("Final approval requires non-empty train, validation and test splits")
     classes = read_yaml(candidate / "data.yaml")["names"]
+    review_config = read_yaml(candidate / "review_config.yaml")
+    if review_config.get("custom_mvp_only") and set(classes) != set(review_config["mvp_classes"]):
+        raise ValueError("Promotion requires all requested custom MVP classes")
     training_ids = set()
     for label in (candidate / "labels/train").glob("*.txt"):
         boxes, _ = validate(label, dict(enumerate(classes)))

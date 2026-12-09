@@ -107,13 +107,9 @@ report locations.
    [proposal policy](configs/phase2b_proposals.yaml) supplies aliases and shortlist
    limits. Source manifests supply the actual class spellings. Provisional output
    contains statistics only.
-2. **E — Record review.** Edit copies of `proposed_mappings.csv` and
-   `completeness_review.csv` in a spreadsheet, or use the notebook's inline
-   lists. Record `approve`, `reject`, or `defer` with evidence for decisions
-   that approve or exclude. Inspect packaging, mixed scenes, lookalike products,
-   and potentially related skincare frames. A blank image path denotes
-   source-wide coverage. Apply it only when the evidence supports that scope.
-   Keep the five prior skincare exceptions in the Phase 2A review set.
+2. **E — Record review.** Use the Stage B mapping CSV for semantic decisions
+   and the image-by-image completeness browser below. Keep the five prior
+   skincare exceptions in the Phase 2A review set.
 3. **F–G — Build and export.** After reviewing grouping, enable the reviewed
    build. It reuses cached hashes and groups within the current runtime when
    the input files and grouping settings still match. Rerun C and D after
@@ -126,3 +122,22 @@ report locations.
 
 Proposals do not change the reviewed [Phase 2B configuration](configs/phase2b.yaml).
 For CLI usage, run `.venv/bin/python -m scripts.prepare_dataset --help`.
+
+### Visual completeness review for the custom 12-class MVP
+
+- In Colab, run through C and open E. Use the source and class selectors and
+  inspect each annotated image before choosing **Approve**, **Exclude**, or
+  **Defer**. Each click saves to `KostMate/phase2b/custom_mvp_completeness.csv` in
+  Google Drive. Reopen E to resume. Use one runtime per review CSV.
+- Reuse the Stage B mapping CSV or load your existing mapping decisions.
+  Approve a scene only after checking all 12 classes are labeled or absent.
+  Ambiguous cosmetic-source serum mappings stay deferred. This leaves
+  separately verified skincare serum available for review.
+- E2 shows observed independent group counts and exports the skincare video
+  template. Set `source_video` for frames you can trace to the same video,
+  place the edited file at `KostMate/configs/skincare_video_review.csv` on
+  Drive, then rerun E2 and C to confirm the grouping.
+- F rereads the saved image decisions and builds the reviewed MVP. Check
+  `mvp_coverage.csv` for classes with too few validation or test groups.
+  The default threshold is three groups per split. Stage H requires all
+  twelve requested classes and the existing verified SHA-256 approval.

@@ -211,15 +211,16 @@ def provisional_stats(rows, proposals, config, policy, directory):
     return comparison, classes, shortlist
 
 
-def contact_sheet(rows, destination, title):
-    cols, width, height = 3, 300, 214
+def contact_sheet(rows, destination, title, *, columns=3, tile_width=300, tile_height=214):
+    cols, width, height = columns, tile_width, tile_height
+    image_height = height - 48
     sheet = Image.new("RGB", (cols * width, 26 + height * ((len(rows) + cols - 1) // cols)), "#f5f5f5")
     draw = ImageDraw.Draw(sheet)
     draw.text((7, 5), title, fill="black")
     for i, row in enumerate(rows):
         left, top = (i % cols) * width + 5, (i // cols) * height + 28
         with Image.open(row["path"]) as opened:
-            image = ImageOps.contain(opened.convert("RGB"), (width - 10, 166))
+            image = ImageOps.contain(opened.convert("RGB"), (width - 10, image_height))
         sheet.paste(image, (left, top))
         w, h = image.size
         for j, (name, x, y, bw, bh) in enumerate(row["boxes"]):
@@ -229,10 +230,10 @@ def contact_sheet(rows, destination, title):
             draw.rectangle((x1, y1, x2, y2), outline=color, width=2)
             draw.text((x1, y1), name[:34], fill=color, stroke_width=1, stroke_fill="black")
         original = ", ".join(sorted({box[0] for box in row["boxes"]}))
-        draw.text((left, top + 169), f"{row['dataset']} · {row['group']}"[:45], fill="black")
-        draw.text((left, top + 183), original[:47], fill="black")
-        draw.text((left, top + 197), row["path"].name[:47], fill="black")
-    sheet.save(destination)
+        draw.text((left, top + image_height + 3), f"{row['dataset']} · {row['group']}"[:45], fill="black")
+        draw.text((left, top + image_height + 17), original[:47], fill="black")
+        draw.text((left, top + image_height + 31), row["path"].name[:47], fill="black")
+    sheet.save(destination, format="PNG")
 
 
 def independent_examples(records, limit=9):
