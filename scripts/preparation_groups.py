@@ -134,12 +134,16 @@ def moderately_balance(rows, cap, seed):
     return [row for row in rows if row["group"] not in removed]
 
 
+def evaluation_eligible(row):
+    return not row["augmented"] and not row.get("train_only", False)
+
+
 def assign_splits(rows, seed):
     groups = defaultdict(list)
     for row in rows:
         groups[row["group"]].append(row)
     names = group_classes(rows)
-    eval_names = group_classes([row for row in rows if not row["augmented"]])
+    eval_names = group_classes([row for row in rows if evaluation_eligible(row)])
     totals = Counter(name for terms in names.values() for name in terms)
     eval_totals = Counter(name for terms in eval_names.values() for name in terms)
     split_sizes, split_classes = Counter(), defaultdict(Counter)
@@ -151,7 +155,7 @@ def assign_splits(rows, seed):
     assignments = {}
     for g in order:
         n = len(groups[g])
-        independent = sum(not row["augmented"] for row in groups[g])
+        independent = sum(evaluation_eligible(row) for row in groups[g])
         choices = list(SPLIT_RATIOS) if independent else ["train"]
 
         def score(split):

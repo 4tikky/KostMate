@@ -14,7 +14,7 @@ from scripts.phase2b_review import COVERAGE_COLUMNS, contact_sheet, read_table
 
 MVP_CLASSES = ("apple", "banana", "egg", "milk", "rice", "bread", "sunscreen",
                "moisturizer", "serum", "lipstick", "shampoo", "toothbrush")
-FIELDS = (*COVERAGE_COLUMNS, "image_sha256", "annotation_sha256")
+FIELDS = (*COVERAGE_COLUMNS, "image_sha256", "annotation_sha256", "annotation_error")
 
 
 def annotation_digest(row):
@@ -37,7 +37,7 @@ def serum_held(row, held_labels):
         label in held_labels or re.search(r"serum", label, re.I) for label, *_ in row["boxes"])
 
 
-def save_decision(ledger, row, decision, evidence="", *, held_labels=()):
+def save_decision(ledger, row, decision, evidence="", *, held_labels=(), annotation_error=False, approved_scope=MVP_CLASSES):
     """Persist an explicit decision for one displayed image, preserving other entries."""
     if decision not in ("approve", "exclude", "defer"):
         raise ValueError("Choose approve, exclude, or defer.")
@@ -46,12 +46,13 @@ def save_decision(ledger, row, decision, evidence="", *, held_labels=()):
     key = row["dataset"], row["image"]
     records = {(item["dataset"], item["image"]): item for item in read_table(ledger if ledger.is_file() else None)}
     records[key] = dict(dataset=key[0], image=key[1], decision=decision,
-                        classes="|".join(MVP_CLASSES) if decision == "approve" else "",
+                        classes="|".join(approved_scope) if decision == "approve" else "",
                         evidence=evidence.strip() or {
                             "approve": "Reviewer confirmed all MVP classes are labeled or absent in this image.",
                             "exclude": "Reviewer excluded this image in visual completeness review.",
                             "defer": "",
-                        }[decision], image_sha256=row["sha256"], annotation_sha256=annotation_digest(row))
+                        }[decision], image_sha256=row["sha256"], annotation_sha256=annotation_digest(row),
+                        annotation_error="yes" if annotation_error else "")
     ledger.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".review-", dir=ledger.parent) as temp:
         pending = Path(temp) / "decisions.csv"
@@ -59,7 +60,7 @@ def save_decision(ledger, row, decision, evidence="", *, held_labels=()):
         pending.replace(ledger)
 
 
-def saved_decisions(ledger, rows, held_labels=()):
+def saved_decisions(ledger, rows, held_labels=(), *, approved_scope=()):
     """Read only decisions tied to the current image and original annotations."""
     by_image = {(row["dataset"], row["image"]): row for row in rows}
     valid, stale = {}, []
@@ -67,7 +68,9 @@ def saved_decisions(ledger, rows, held_labels=()):
         key = item["dataset"], item["image"]
         row = by_image.get(key)
         if (row is None or item.get("image_sha256") != row["sha256"]
-                or item.get("annotation_sha256") != annotation_digest(row)):
+                or item.get("annotation_sha256") != annotation_digest(row)
+                or (item["decision"] == "approve"
+                    and not set(approved_scope) <= set(item.get("classes", "").split("|")))):
             stale.append(key)
         elif item["decision"] == "approve" and serum_held(row, held_labels):
             valid[key] = dict(item, decision="defer", classes="", evidence="")
@@ -108,7 +111,9 @@ def review_queue(rows, proposals, template, index, source="", target="", *, held
     return representative + remaining
 
 
-def show_review(rows, proposals, template, index, ledger, mapping_edits=()):
+def show_review(rows, proposals, template, index, ledger, mapping_edits=(), *, plan=None,
+                instructions_text="Approve only after checking all retained MVP classes are correctly labeled or absent.",
+                approved_scope=MVP_CLASSES):
     """Render a batch browser with explicit decisions for each visible image."""
     import ipywidgets as widgets
     from IPython.display import display
@@ -132,9 +137,15 @@ def show_review(rows, proposals, template, index, ledger, mapping_edits=()):
         saved_on_page = False
         if reset:
             page = 0
-        decisions, stale = saved_decisions(ledger, rows, held)
+        decisions, stale = saved_decisions(ledger, rows, held, approved_scope=approved_scope)
         queue = review_queue(rows, proposals, template, index, source.value, target.value,
                              held_labels=held, mapping_edits=mapping_edits)
+        if plan is not None:
+            planned = {(item["dataset"], item["image"]) for item in plan
+                       if not target.value or item["class_name"] == target.value}
+            queue = [r for r in queue if (r["dataset"], r["image"]) in planned]
+        counts = Counter(decisions.get((r["dataset"], r["image"]), {}).get("decision", "pending")
+                         for r in queue)
         if state.value == "Unreviewed":
             queue = [r for r in queue if (r["dataset"], r["image"]) not in decisions]
         elif state.value == "Deferred":
@@ -143,7 +154,6 @@ def show_review(rows, proposals, template, index, ledger, mapping_edits=()):
         pages = max(1, (len(queue) + size.value - 1) // size.value)
         page = max(0, min(page, pages - 1))
         previous.disabled, following.disabled = page == 0, page + 1 >= pages
-        counts = Counter(item["decision"] for item in decisions.values())
         details.value = (f"{len(queue)} matching · batch {page + 1}/{pages} · {counts['approve']} approved · "
                          f"{counts['exclude']} excluded · {counts['defer']} deferred · {len(stale)} stale")
         content = []
@@ -156,14 +166,19 @@ def show_review(rows, proposals, template, index, ledger, mapping_edits=()):
             locked = serum_held(row, held)
             summary = widgets.Label(value="Ambiguous cosmetic serum · deferred" if locked else
                                     f"Saved: {current.get('decision', 'unreviewed')}")
+            error = widgets.Checkbox(description="Annotation error found",
+                                     value=current.get("annotation_error") == "yes")
             buttons = []
             for action in ("approve", "exclude", "defer"):
                 button = widgets.Button(description=action.title(), disabled=locked and action == "approve")
 
-                def record(_button, action=action, row=row, note=note, summary=summary):
+                def record(_button, action=action, row=row, note=note, summary=summary, error=error):
                     nonlocal saved_on_page
                     try:
-                        save_decision(ledger, row, action, note.value, held_labels=held)
+                        if action == "approve" and error.value:
+                            raise ValueError("Exclude or defer an image with a known annotation error.")
+                        save_decision(ledger, row, action, note.value, held_labels=held,
+                                      annotation_error=error.value, approved_scope=approved_scope)
                     except (OSError, ValueError) as error:
                         status.value = f"Save failed: {error}"
                     else:
@@ -174,7 +189,7 @@ def show_review(rows, proposals, template, index, ledger, mapping_edits=()):
                 button.on_click(record)
                 buttons.append(button)
             content.append(widgets.VBox([widgets.Image(value=buffer.getvalue(), format="png"),
-                                         summary, note, widgets.HBox(buttons)]))
+                                         summary, note, error, widgets.HBox(buttons)]))
         cards.children = tuple(content)
 
     def advance(offset):
@@ -188,7 +203,7 @@ def show_review(rows, proposals, template, index, ledger, mapping_edits=()):
     refresh.on_click(lambda _: render(True))
     for control in (source, target, state, size):
         control.observe(lambda _: render(True), names="value")
-    instructions = widgets.Label("Approve only after checking all 12 classes are correctly labeled or absent.")
+    instructions = widgets.Label(instructions_text)
     display(widgets.VBox([instructions, widgets.HBox([source, target, state, size]), details,
                           widgets.HBox([previous, following, refresh]), status, cards]))
     render()

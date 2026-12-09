@@ -16,13 +16,13 @@ from PIL import Image, ImageDraw
 from scripts.clean_annotations import checked_classes, split_pairs
 from scripts.common import ROOT, SOURCES, read_yaml, write_csv
 from scripts.detect_duplicates import mirrored_hash, signatures
-from scripts.preparation_groups import SPLIT_RATIOS, assign_groups, assign_splits, group_classes, moderately_balance
+from scripts.preparation_groups import SPLIT_RATIOS, assign_groups, assign_splits, evaluation_eligible, group_classes, moderately_balance
 from scripts.restore_datasets import dataset_manifest, source_ids
 from scripts.validate_annotations import validate
 
 CONFIG = ROOT / "configs/phase2b.yaml"
 MANIFEST = ("file", "dataset", "source_split", "source_image", "group", "split",
-            "augmented", "sha256", "label_sha256", "boxes")
+            "augmented", "sha256", "label_sha256", "boxes", "inclusion_basis")
 CANDIDATES = ("full", "moderate", "mvp")
 
 
@@ -118,31 +118,49 @@ def mapping_catalog(catalogs, config, targets):
 
 def select(rows, mappings, targets, config):
     """Require documented target coverage before removing reviewed non-target labels."""
+    sampling = config.get("sampling_review", False)
+    if sampling:
+        from scripts.sampling_review import risk_flags
+
+    categories = {name: category for category, names in config["candidates"].items() for name in names}
     selected, excluded = [], {}
     for record in rows:
         row = dict(record)
         key = row["dataset"], row["image"]
         review = config.get("image_review", {}).get(key[0], {}).get(key[1])
         if review is None:
-            review = config.get("source_coverage", {}).get(key[0], {})
+            review = {} if sampling else config.get("source_coverage", {}).get(key[0], {})
         labels = [(mappings[row["dataset"], name], coords) for name, *coords in row["boxes"]]
+        mapped = [(target, *coords) for (status, target), coords in labels
+                  if status == "include" and target in targets]
+        classes = {box[0] for box in mapped}
+        individual = bool(str(review.get("evidence") or "").strip()
+                          and targets <= set(review.get("classes", [])))
+        sampled = False
+        if sampling and not individual and row["image"] not in config.get("image_review", {}).get(key[0], {}):
+            accepted = config.get("accepted_strata", {}).get(key[0], {})
+            sampled = (bool(classes) and all(accepted.get(name, {}).get("evidence")
+                                             and accepted[name].get("assessment_sha256") for name in classes)
+                       and not risk_flags(row, {target for (status, target), _ in labels
+                                                if status == "include"}, categories, config.get("held_cosmetic_labels", ())))
         if review.get("exclude"):
             reason = "manual_exclusion"
         elif any(status == "pending" for (status, _), _ in labels):
             reason = "mapping_pending"
-        elif not str(review.get("evidence") or "").strip() or not targets <= set(review.get("classes", [])):
+        elif not (individual or sampled):
             reason = "target_coverage_pending"
+        elif not mapped:
+            reason = "no_selected_objects"
+        elif len(mapped) != len(set(mapped)):
+            reason = "remapping_collision"
         else:
-            mapped = [(target, *coords) for (status, target), coords in labels
-                      if status == "include" and target in targets]
-            if not mapped:
-                reason = "no_selected_objects"
-            elif len(mapped) != len(set(mapped)):
-                reason = "remapping_collision"
-            else:
-                row["mapped"] = sorted(mapped)
-                selected.append(row)
-                continue
+            row["mapped"] = sorted(mapped)
+            row["inclusion_basis"] = "sampling_based_acceptance" if sampled else (
+                "individually_reviewed" if row["image"] in config.get("image_review", {}).get(key[0], {})
+                else "source_coverage_review")
+            row["train_only"] = key[0] in config.get("uncertain_eval_sources", [])
+            selected.append(row)
+            continue
         excluded[key] = reason
     return selected, excluded
 
@@ -234,9 +252,9 @@ def write_candidate(folder, rows, seed, variant, preview_dir, excluded):
     included = []
     for row in rows:
         split = assignments[row["group"]]
-        if split != "train" and row["augmented"]:
+        if split != "train" and not evaluation_eligible(row):
             excluded.append(dict(variant=variant, dataset=row["dataset"], image=row["image"],
-                                 reason="augmented_derivative_of_evaluation_group"))
+                                 reason="evaluation_ineligible_group_member"))
         else:
             included.append(dict(row, final_split=split))
     classes = sorted({box[0] for row in included for box in row["mapped"]})
@@ -256,7 +274,8 @@ def write_candidate(folder, rows, seed, variant, preview_dir, excluded):
         manifest.append(dict(file=name, dataset=row["dataset"], source_split=row["split"],
                              source_image=row["image"], group=row["group"], split=split,
                              augmented=row["augmented"], sha256=row["sha256"],
-                             label_sha256=digest(label), boxes=len(row["mapped"])))
+                             label_sha256=digest(label), boxes=len(row["mapped"]),
+                             inclusion_basis=row.get("inclusion_basis", "individually_reviewed")))
         strata = {(split, c) for c, *_ in row["mapped"]}
         if strata - previewed:
             candidate_preview(row, ids, preview_dir / f"{variant}_{split}_{name}.png")
@@ -416,6 +435,15 @@ def recommend(directory, rows, emitted, comparison, splits, prior_matched, stage
               "derivatives from evaluation. The boarding-house evaluation set stays separate.",
               "", "No mapping becomes approved automatically. Candidate reports are provisional until an "
               "explicit promotion records the reviewed content digest.", ""]
+    if stage_config.get("sampling_review"):
+        training_basis = Counter(row.get("inclusion_basis") for row in emitted.get("mvp", [])
+                                 if row["final_split"] == "train")
+        lines += ["## Sampling and evaluation review", "",
+                  f"{training_basis['sampling_based_acceptance']} training images entered via explicitly "
+                  "accepted strata. These images were not individually verified.",
+                  "The experimental evaluation split must be reviewed and sealed before promotion.",
+                  "", "Grouping review and lineage limitations:",
+                  stage_config.get("grouping_review_evidence", ""), ""]
     (directory / "phase2b_report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -558,6 +586,11 @@ def prepare(raw, output, ids, config, prior=None, *, cache=None):
 def approval_digest(candidate):
     validate_yolo(candidate)
     files = ("dataset_manifest.csv", "data.yaml", "review_config.yaml")
+    review = read_yaml(candidate / "review_config.yaml")
+    if review.get("sampling_review") or review.get("custom_mvp_only"):
+        from scripts.sampling_review import verify_evaluation_seal
+        verify_evaluation_seal(candidate)
+        files += ("evaluation_reviews.csv",)
     payload = "|".join(f"{name}:{digest(candidate / name)}" for name in files)
     return hashlib.sha256(payload.encode()).hexdigest()
 
