@@ -169,7 +169,10 @@ def assign_splits(rows, seed):
             # Give a class with at least three eligible groups a chance in every split.
             coverage = sum(split_classes[split][name] == 0 and eval_totals[name] >= 3
                            for name in terms) / max(1, len(terms))
-            return volume + pressure - coverage
+            # A small preference for documented originals when split needs are comparable.
+            original_preference = .15 if split != "train" and any(
+                row.get("verified_original") and evaluation_eligible(row) for row in groups[g]) else 0
+            return volume + pressure - coverage - original_preference
 
         split = min(choices, key=score)
         assignments[g] = split

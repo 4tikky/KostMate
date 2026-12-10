@@ -209,7 +209,7 @@ def show_review(rows, proposals, template, index, ledger, mapping_edits=(), *, p
     render()
 
 
-def coverage_report(run, inventory_counts, minimum=3):
+def coverage_report(run, inventory_counts, minimum=3, *, label="reviewed"):
     """Report observed independent groups, including requested classes absent from the split."""
     with (run / "split_distribution.csv").open(newline="", encoding="utf-8") as stream:
         by_split = {(row["class_name"], row["split"]): int(row["groups"])
@@ -219,8 +219,8 @@ def coverage_report(run, inventory_counts, minimum=3):
         train, val, test = [by_split.get((name, split), 0) for split in ("train", "val", "test")]
         insufficient = [split for split, value in (("val", val), ("test", test)) if value < minimum]
         report.append(dict(class_name=name, proposed_non_augmented_groups=inventory_counts.get(name, 0),
-                           reviewed_train_groups=train, reviewed_val_groups=val, reviewed_test_groups=test,
-                           reviewed_groups=train + val + test,
+                           **{f"{label}_train_groups": train, f"{label}_val_groups": val,
+                              f"{label}_test_groups": test, f"{label}_groups": train + val + test},
                            minimum_groups_per_eval_split=minimum, insufficient_splits="|".join(insufficient)))
     write_csv(run / "mvp_coverage.csv", tuple(report[0]), report)
     return report

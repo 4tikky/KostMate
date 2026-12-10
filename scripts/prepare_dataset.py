@@ -22,7 +22,7 @@ from scripts.validate_annotations import validate
 
 CONFIG = ROOT / "configs/phase2b.yaml"
 MANIFEST = ("file", "dataset", "source_split", "source_image", "group", "split",
-            "augmented", "sha256", "label_sha256", "boxes", "inclusion_basis")
+            "augmented", "sha256", "label_sha256", "boxes", "inclusion_basis", "evaluation_lineage")
 CANDIDATES = ("full", "moderate", "mvp")
 
 
@@ -104,21 +104,26 @@ def mapping_catalog(catalogs, config, targets):
             decision = overrides.get(label, {})
             status = decision.get("decision", "pending")
             target, evidence = decision.get("target", ""), decision.get("evidence", "")
+            policy = (config.get("review_mode") == "trusted_public_dataset"
+                      and decision.get("mapping_basis") == "trusted_public_label_policy")
             if (status not in ("include", "exclude", "pending")
-                    or (status != "pending" and not str(evidence or "").strip())
+                    or (status != "pending" and not policy and not str(evidence or "").strip())
                     or (status == "include" and target not in targets)):
                 raise ValueError(f"Incomplete or invalid mapping review for {dataset}/{label}")
             mappings[dataset, label] = status, target
             report.append(dict(dataset=dataset, original_class=label,
                                suggested_target=suggested if suggested in targets else "",
                                decision=status, target=target if status == "include" else "",
-                               evidence=evidence, class_review="verify semantics" if status == "pending" else "reviewed"))
+                               evidence=evidence, class_review=("trusted_public_label_policy" if policy else
+                                                               "verify semantics" if status == "pending" else "reviewed"),
+                               reason=decision.get("reason", "")))
     return mappings, report
 
 
 def select(rows, mappings, targets, config):
     """Require documented target coverage before removing reviewed non-target labels."""
-    sampling = config.get("sampling_review", False)
+    trusted = config.get("review_mode") == "trusted_public_dataset"
+    sampling = config.get("sampling_review", False) and not trusted
     if sampling:
         from scripts.sampling_review import risk_flags
 
@@ -144,10 +149,10 @@ def select(rows, mappings, targets, config):
                        and not risk_flags(row, {target for (status, target), _ in labels
                                                 if status == "include"}, categories, config.get("held_cosmetic_labels", ())))
         if review.get("exclude"):
-            reason = "manual_exclusion"
+            reason = review.get("reason", "manual_exclusion")
         elif any(status == "pending" for (status, _), _ in labels):
             reason = "mapping_pending"
-        elif not (individual or sampled):
+        elif not (trusted or individual or sampled):
             reason = "target_coverage_pending"
         elif not mapped:
             reason = "no_selected_objects"
@@ -155,10 +160,15 @@ def select(rows, mappings, targets, config):
             reason = "remapping_collision"
         else:
             row["mapped"] = sorted(mapped)
-            row["inclusion_basis"] = "sampling_based_acceptance" if sampled else (
+            row["inclusion_basis"] = "accepted_public_source_annotations" if trusted else (
+                "sampling_based_acceptance" if sampled else (
                 "individually_reviewed" if row["image"] in config.get("image_review", {}).get(key[0], {})
-                else "source_coverage_review")
-            row["train_only"] = key[0] in config.get("uncertain_eval_sources", [])
+                else "source_coverage_review"))
+            original = config.get("verified_originals", {}).get(key[0], {}).get(key[1], {})
+            row["verified_original"] = (original.get("sha256") == row["sha256"]
+                                        and bool(original.get("evidence")) and not row["augmented"])
+            row["train_only"] = (key[0] in config.get("uncertain_eval_sources", [])
+                                 and not row["verified_original"])
             selected.append(row)
             continue
         excluded[key] = reason
@@ -275,7 +285,9 @@ def write_candidate(folder, rows, seed, variant, preview_dir, excluded):
                              source_image=row["image"], group=row["group"], split=split,
                              augmented=row["augmented"], sha256=row["sha256"],
                              label_sha256=digest(label), boxes=len(row["mapped"]),
-                             inclusion_basis=row.get("inclusion_basis", "individually_reviewed")))
+                             inclusion_basis=row.get("inclusion_basis", "individually_reviewed"),
+                             evaluation_lineage=("verified_original" if row.get("verified_original") else
+                                                 "known_augmented" if row["augmented"] else "unverified")))
         strata = {(split, c) for c, *_ in row["mapped"]}
         if strata - previewed:
             candidate_preview(row, ids, preview_dir / f"{variant}_{split}_{name}.png")
@@ -363,6 +375,7 @@ def describe_duplicates(groups, variants):
 
 
 def recommend(directory, rows, emitted, comparison, splits, prior_matched, stage_config, leakage, categories):
+    trusted = stage_config.get("review_mode") == "trusted_public_dataset"
     viable = [variant for variant in ("mvp", "moderate", "full")
               if {r["split"] for r in splits if r["variant"] == variant and not r["class_name"]
                   and r["images"]} == set(SPLIT_RATIOS)
@@ -433,8 +446,10 @@ def recommend(directory, rows, emitted, comparison, splits, prior_matched, stage
               "Exact duplicates with identical mapped labels can be reduced to one copy. Conflicting labels "
               "are quarantined. Split fractions are measured after omitting identifiable augmented "
               "derivatives from evaluation. The boarding-house evaluation set stays separate.",
-              "", "No mapping becomes approved automatically. Candidate reports are provisional until an "
-              "explicit promotion records the reviewed content digest.", ""]
+              "", ("Trusted mode applies the established label policy. Structural validation does not "
+                   "establish semantic label accuracy or annotation completeness." if trusted else
+                   "Mappings require explicit review in manual mode."),
+              "Promotion records the exact candidate content digest.", ""]
     if stage_config.get("sampling_review"):
         training_basis = Counter(row.get("inclusion_basis") for row in emitted.get("mvp", [])
                                  if row["final_split"] == "train")
@@ -555,7 +570,7 @@ def prepare(raw, output, ids, config, prior=None, *, cache=None):
                                    coverage_pending=sum(reason == "target_coverage_pending"
                                                         for reason in category_exclusions.values())))
         reports = {
-            "class_mapping": ("dataset original_class suggested_target decision target evidence class_review", mapping_rows),
+            "class_mapping": ("dataset original_class suggested_target decision target evidence class_review reason", mapping_rows),
             "class_distribution_before": ("stage dataset class_name boxes images groups", before),
             "class_distribution_after": ("stage dataset class_name boxes images groups", after),
             "duplicate_groups": ("group dataset image source_split reasons augmented sha256 cross_source cross_split needs_review", duplicates),
@@ -587,7 +602,12 @@ def approval_digest(candidate):
     validate_yolo(candidate)
     files = ("dataset_manifest.csv", "data.yaml", "review_config.yaml")
     review = read_yaml(candidate / "review_config.yaml")
-    if review.get("sampling_review") or review.get("custom_mvp_only"):
+    if review.get("review_mode") == "trusted_public_dataset":
+        files += ("source_attribution.csv", "annotation_quality_limitations.md")
+        docs = candidate / "source_docs"
+        files += tuple(path.relative_to(candidate).as_posix() for path in sorted(docs.rglob("*"))
+                       if path.is_file())
+    elif review.get("sampling_review") or review.get("custom_mvp_only"):
         from scripts.sampling_review import verify_evaluation_seal
         verify_evaluation_seal(candidate)
         files += ("evaluation_reviews.csv",)

@@ -93,34 +93,36 @@ labels again with the strict bounding-box validator and records the result in
 `structural_audit.csv`. Review the side-by-side previews and use the final Colab
 cell to package the reports and previews into a ZIP.
 
-## Phase 2B stratified dataset review
+## Phase 2B trusted public dataset
 
-Open [the Phase 2B notebook](notebooks/03_dataset_preparation.ipynb) in Colab
-from this revision. It reuses local Phase 2A exports or validates and restores
-`MyDrive/KostMate/phase2a/datasets_cleaned.zip`. Set
-`KOSTMATE_PHASE1_DUPLICATES` if the original duplicate CSV lives elsewhere.
+Open [the Phase 2B notebook](notebooks/03_dataset_preparation.ipynb) in Colab.
+Run **A–G** with `review_mode = "trusted_public_dataset"`. The pipeline reuses
+your cleaned Phase 2A files or restores the existing ZIP from Google Drive.
+It applies the established label aliases to the 12-class MVP, carries forward
+recorded exclusions and confirmed annotation errors, and withholds ambiguous
+cosmetic serum scenes. An optional `mapping_review.csv` supplies earlier
+semantic decisions.
 
-1. **A–D:** Restore, inspect exact source labels and contact sheets, and review
-   provisional statistics. The custom scope starts with the 12 MVP classes.
-2. **E1–E2:** Confirm equivalent labels or exclude unrelated labels in batches.
-   This semantic decision is separate from annotation completeness. Review the
-   stratified sample with **Approve**, **Exclude**, or **Defer** and flag known
-   annotation errors. Ambiguous cosmetic serum stays deferred. Review decisions
-   save to Google Drive and resume in a new session.
-3. **E3–E4:** Inspect error rates per source and class, review expanded samples
-   where problems appear, and explicitly accept or reject strata with evidence
-   and remaining risks. Check skincare video and duplicate groups. Use the
-   `source_video` template for confirmed frame relationships. If grouping
-   changes, rerun C and the sample review summaries to refresh acceptance.
-4. **F–G:** Build the experimental split and individually inspect validation and
-   test labels. The training manifest distinguishes individually reviewed images
-   from **sampling-based acceptance**. Only individually approved evaluation
-   images survive sealing. Check the achieved split ratios, class and group
-   counts, and `mvp_coverage.csv` before exporting reports. Collect more data or
-   explicitly reduce the class scope when evaluation coverage is too thin.
-5. **H:** Approve the sealed candidate by exact SHA-256 and optionally back it up
-   to Drive. Keep the independent boarding-house evaluation set separate.
+The candidate uses seed 26, moderate image-level balancing and group-aware
+70/15/15 target ratios. Check the achieved splits and minority-class coverage in
+F. Known augmented derivatives are withheld from evaluation. To prioritize
+documented originals, optionally provide
+`KostMate/configs/verified_originals.csv` with `dataset,image,sha256,evidence`.
+List sources with uncertain augmentation lineage in C to keep their unverified
+images in training. Confirmed skincare video groups from earlier reviews are
+reused.
 
-Sample error rates describe observed review decisions. They do not establish the
-error rate of all images. When augmentation lineage is uncertain, record the
-limitation or list that source in F as train-only. No model training is included.
+G exports reports and shows the YOLO candidate path. In **H**, paste the candidate
+SHA-256 after reviewing coverage and limitations, then rerun H to promote and
+back up the dataset to Drive. Promotion requires all 12 classes, training samples
+for each class and nonempty train, validation and test splits. Keep the independent
+boarding-house evaluation dataset separate.
+
+Structural validation checks file pairing, boxes, hashes and split isolation.
+The manifest records trusted images as `accepted_public_source_annotations`.
+Partial annotations and unidentified augmentation lineage can still affect
+evaluation. Source attribution and available license records are included.
+Unknown licenses require a check before redistribution.
+
+Set `review_mode = "manual_review"` in B to use the optional advanced
+stratified workflow and individual evaluation review. Stop before training.
