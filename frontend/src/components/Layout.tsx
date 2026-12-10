@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { CalendarClock, ChevronLeft, ChevronRight, CircleHelp, LayoutDashboard, Package, ScanLine, Search, Settings2, ShoppingBag, UserRound } from 'lucide-react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useStore } from '../state'
+import { useAuth } from '../auth'
 import { Logo } from './ui'
 
 const links = [
@@ -21,9 +22,10 @@ export function Layout() {
   const [search, setSearch] = useState('')
   const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { state, loading } = useStore()
+  const { state, loading, readError, refresh } = useStore()
+  const { session } = useAuth()
   const displayName = state.settings.displayName.trim()
-  const current = [...links, { to: '/settings', label: 'Settings' }, { to: '/about', label: 'About' }]
+  const current = [...links, { to: '/settings', label: 'Settings' }, { to: '/about', label: 'About' }, { to: '/account', label: 'Account' }]
     .find((link) => link.to === pathname)?.label
 
   useEffect(() => { window.scrollTo(0, 0) }, [pathname])
@@ -56,12 +58,16 @@ export function Layout() {
           <Search size={18} aria-hidden="true" /><input value={search} onChange={(event) => setSearch(event.target.value)}
             aria-label="Search inventory" placeholder="Search inventory…" />
         </form>
-        <Link className="profile" to="/settings" aria-label="Profile and settings">
+        <Link className="profile" to={session ? "/account" : "/settings"} aria-label={session ? "Account" : "Profile and settings"}>
           {displayName ? <span>{displayName.slice(0, 1).toUpperCase()}</span> : <UserRound size={18} />}
         </Link>
       </header>
       <main className="app-content" id="main-content" tabIndex={-1}>
-        {loading ? <div className="card loading-panel" role="status">Loading your inventory…</div> : <Outlet />}
+        {readError && <div className="card panel workspace-error" role="alert">
+          <p>{readError}</p><button className="button secondary" onClick={() => void refresh()}>Retry loading</button>
+        </div>}
+        {loading && pathname !== '/scan' && pathname !== '/account'
+          ? <div className="card loading-panel" role="status">Loading your inventory…</div> : <Outlet />}
       </main>
     </div>
     <nav aria-label="Mobile workspace" className="bottom-nav">

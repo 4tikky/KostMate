@@ -18,12 +18,19 @@ import { Landing } from './pages/Landing'
 import { Scanner } from './pages/Scanner'
 import { Settings } from './pages/Settings'
 import { Shopping } from './pages/Shopping'
-import { StoreProvider } from './state'
+import { AuthProvider, Workspace } from './auth'
+import { Account, AuthForm, EmailCallback } from './pages/Account'
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><BrowserRouter><StoreProvider><Routes>
+  <StrictMode><BrowserRouter><AuthProvider><Workspace><Routes>
     <Route path="/" element={<Landing />} />
+    <Route path="/login" element={<AuthForm key="login" mode="login" />} />
+    <Route path="/register" element={<AuthForm key="register" mode="register" />} />
+    <Route path="/forgot-password" element={<AuthForm key="forgot" mode="forgot" />} />
+    <Route path="/reset-password" element={<AuthForm key="reset" mode="reset" />} />
+    <Route path="/auth/callback" element={<EmailCallback />} />
     <Route element={<Layout />}>
+      <Route path="/account" element={<Account />} />
       <Route path="/dashboard" element={<Dashboard />} />
       <Route path="/scan" element={<Scanner />} />
       <Route path="/inventory" element={<Inventory />} />
@@ -33,5 +40,5 @@ createRoot(document.getElementById('root')!).render(
       <Route path="/about" element={<About />} />
     </Route>
     <Route path="*" element={<Navigate to="/" replace />} />
-  </Routes></StoreProvider></BrowserRouter></StrictMode>,
+  </Routes></Workspace></AuthProvider></BrowserRouter></StrictMode>,
 )

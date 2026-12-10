@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent, type FormEvent } from 'react'
+import { useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { categories, categoryKeys, dateLabel, deadline, itemDraft, validateItem, type Category, type ExpiryKind, type ItemDraft } from '../domain/inventory'
 import { Modal } from './ui'
 
@@ -21,6 +21,7 @@ export async function smallPhoto(file: File): Promise<string> {
 export function ItemForm({ initial, title, close, save }: {
   initial?: ItemDraft; title: string; close: () => void; save: (draft: ItemDraft) => Promise<boolean>
 }) {
+  const inFlight = useRef(false)
   const [item, setItem] = useState(initial ?? itemDraft())
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -28,11 +29,17 @@ export function ItemForm({ initial, title, close, save }: {
   const update = <K extends keyof ItemDraft>(key: K, value: ItemDraft[K]) => setItem((old) => ({ ...old, [key]: value }))
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (inFlight.current || imageLoading) return
     const error = validateItem(item)
     if (error) { setError(error); return }
+    inFlight.current = true
     setSaving(true)
-    if (await save({ ...item, expiresOn: item.expiryKind === 'known' ? item.expiresOn : undefined })) close()
-    else setSaving(false)
+    try {
+      if (await save({ ...item, expiresOn: item.expiryKind === 'known' ? item.expiresOn : undefined })) close()
+    } finally {
+      inFlight.current = false
+      setSaving(false)
+    }
   }
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]

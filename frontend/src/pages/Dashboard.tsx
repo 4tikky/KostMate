@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom'
 import { CategoryIcon, ExpiryChip, PageHeading, ScanLink } from '../components/ui'
 import { categories, categoryKeys, dateLabel, deadline, isLowStock, resetSamples } from '../domain/inventory'
 import { useStore } from '../state'
+import { supabase } from '../domain/supabase'
+import { GuestImport } from './Account'
 
 export function Dashboard() {
-  const { state, change } = useStore()
+  const { state, change, cloud } = useStore()
   const { inventory, settings, activity } = state
   const due = inventory.filter((item) => item.quantity > 0).map((item) => ({ item, result: deadline(item, settings.warningDays) }))
   const soon = due.filter(({ result }) => result.status === 'soon').length
@@ -22,6 +24,13 @@ export function Dashboard() {
   return <>
     <PageHeading title={settings.displayName ? `Hi, ${settings.displayName}!` : 'Welcome to KostMate'}
       detail="A little more clarity about what’s at home." action={<ScanLink />} />
+    <div className="workspace-status">
+      {cloud ? <Link className="text-link" to="/account">Signed in · Cloud workspace</Link> : <>
+        <span>Guest · Saved on this device</span>
+        {supabase.client && <Link className="text-link" to="/login">Sign in to sync</Link>}
+      </>}
+    </div>
+    <GuestImport />
     <section className="dashboard-banner card">
       <div><h2>Make space for what matters.</h2><p>Catalog what’s on your shelves and use it while it’s fresh.</p>
         <div className="inline-actions">

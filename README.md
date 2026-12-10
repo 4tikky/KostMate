@@ -171,7 +171,7 @@ not establish performance on independently collected boarding-house images.
 
 ## Phase 5 frontend
 
-Use Node.js 20.19+ or a current Node.js LTS. From the repository root:
+Use Node.js 22 or a newer LTS release. From the repository root:
 
 ```sh
 cd frontend
@@ -182,12 +182,13 @@ npm run dev
 Open the address Vite prints. The public landing page links to the workspace
 and the interactive scanner demo. Add personal items directly or load optional
 sample inventory from the dashboard or Settings. Personal records and preferences
-persist in this browser through local storage. Sample records are labeled and can
-be reset separately.
+in guest mode persist in this browser through local storage. Sample records are
+labeled and can be reset separately. Configure Supabase for account sync using
+the Phase 7 setup below.
 
 The scanner uses the Phase 6 `OnnxDetectionService`. Dates come from entries
-you supply. The `InventoryRepository` remains a local-storage adapter with an
-interface for future Supabase integration.
+you supply. The workspace chooses a local or cloud `InventoryRepository` based on
+the current session.
 
 ```sh
 npm test
@@ -253,3 +254,142 @@ The model embeds an Ultralytics AGPL-3.0 license. The model notice and applicabl
 upstream license text are included in `frontend/public/models/`. ONNX Runtime
 Web's MIT notice is under `frontend/public/`. Confirm public distribution terms
 for the model, application, and dataset sources before hosting the build.
+
+## Phase 7 Supabase accounts and persistence
+
+The guest workspace and interactive scanner run with the Supabase variables
+unset. With a project configured, users can register, verify email, sign in,
+reset their password, and sync inventory, shopping, preferences, and recent
+activity. The scanner runs on the device in either mode.
+
+### Supabase Dashboard checklist
+
+1. Create a Supabase project and keep its database password private. In **SQL
+   Editor**, run the contents of the [Phase 7 migration](supabase/migrations/20261210000000_phase7_workspace.sql)
+   once in the new project. Use the same versioned file if you manage the
+   project with the Supabase CLI.
+2. In **Authentication → Providers → Email**, enable the email provider, new
+   user signups, and **Confirm email**. Keep the confirmation and password
+   recovery templates' `{{ .ConfirmationURL }}` links. If you need to send test
+   mail outside the project's allowed recipients, configure custom SMTP in
+   **Authentication → Email**.
+3. In **Authentication → URL Configuration**, set **Site URL** to
+   `http://localhost:5173` for local testing. Add
+   `http://localhost:5173/auth/callback` and
+   `http://localhost:5173/reset-password` to **Redirect URLs**. If you open Vite
+   through `127.0.0.1` or a different port, add the exact corresponding URLs
+   for that origin too.
+4. Copy the **Project URL** from the project's **Connect** dialog and the
+   **Publishable key** from **Settings → API Keys**. Copy
+   [frontend/.env.example](frontend/.env.example) to `frontend/.env.local` and
+   set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. For an older
+   project, set `VITE_SUPABASE_ANON_KEY` instead of the publishable key. The
+   browser bundle exposes all Vite variables used by the app. Keep secret keys,
+   service-role keys, and database credentials out of these variables.
+5. From `frontend/`, run `npm ci` and `npm run dev -- --port 5173 --strictPort`.
+   Register at `/register`, open the email link, and create an inventory item.
+   Sign in from a second browser context to confirm it syncs. Sign out and check
+   the separate guest inventory, then use `/forgot-password` to verify delivery
+   and password reset. For an isolation smoke test, sign in as a second test
+   account and confirm its workspace starts empty.
+6. When you deploy later, set the Vercel build root to `frontend`, add the same
+   two public environment variables, and configure the SPA rewrite so direct
+   visits to `/auth/callback` and `/reset-password` reach the application. Set
+   Supabase **Site URL** to the production HTTPS origin and allowlist its two
+   exact redirect URLs. Add exact preview URLs only for specific previews
+   where you intend to test authentication.
+
+### Schema and access control
+
+```mermaid
+erDiagram
+  AUTH_USER ||--o| PROFILE : owns
+  AUTH_USER ||--o{ INVENTORY_ITEM : owns
+  AUTH_USER ||--o{ SHOPPING_ITEM : owns
+  AUTH_USER ||--o{ INVENTORY_ACTIVITY : owns
+  AUTH_USER ||--o{ GUEST_INVENTORY_IMPORT : owns
+  AUTH_USER {
+    uuid id PK
+  }
+  PROFILE {
+    uuid user_id PK, FK
+    text display_name
+    int warning_days
+    text inventory_view
+    bigint revision
+  }
+  INVENTORY_ITEM {
+    uuid user_id PK, FK
+    text id PK
+    text detection_origin
+    date purchased_on
+    date expires_on
+    date opened_on
+    int pao_months
+    text image_ref
+    timestamptz created_at
+    timestamptz updated_at
+  }
+  SHOPPING_ITEM {
+    uuid user_id PK, FK
+    text id PK
+    text source_item_id
+    bool checked
+    bool purchased
+  }
+  INVENTORY_ACTIVITY {
+    uuid user_id PK, FK
+    text id PK
+    text message
+    timestamptz at
+  }
+  GUEST_INVENTORY_IMPORT {
+    uuid user_id PK, FK
+    text id PK
+    timestamptz imported_at
+  }
+```
+
+Each table has separate SELECT, INSERT, UPDATE, and DELETE policies binding
+ownership to `auth.uid()`. Authenticated clients have direct read access to
+their own rows. The write RPC verifies the session owner, locks the workspace
+revision, and applies incremental changes in one transaction. A stale write
+reports a conflict and refreshes the workspace so the user can review before
+retrying. Unauthenticated clients have no workspace table or RPC access. Shopping
+source IDs are historical references so entries can survive removal of the
+original inventory item. Purchase, expiry, and opening dates are date-only.
+Unknown expiry stays empty.
+
+Account data refreshes when the window regains focus or from **Account →
+Refresh cloud data**. Cloud writes require connectivity. If a request fails,
+refresh before retrying to see whether the change reached the server. The app
+has no offline write queue.
+
+After sign-in, the dashboard and Account page offer to copy eligible guest
+inventory. The confirmation shows the item count. It copies only personal
+inventory fields, including original detection provenance, and leaves guest
+storage intact. Samples, photos, shopping, and guest preferences stay in the
+guest workspace. Existing cloud rows win on ID collisions. Per-account import
+receipts prevent retries from restoring an item after it was imported and later
+deleted. Review the guest items before confirming on a shared browser.
+
+Scanner images stay in the browser. Attached inventory photos are stored
+locally on the current device under the account or guest workspace. They do
+not sync across browsers and may be lost if browser storage is cleared. The
+schema reserves an optional image reference for future private storage.
+
+### Test coverage
+
+- `cd frontend && npm test && npm run build && npm run test:e2e` runs frontend
+  tests, the production build, and Chromium tests. The account tests mock
+  Supabase HTTP responses. The Phase 6 browser inference tests load the
+  committed ONNX model and execute it locally.
+- `supabase/tests/run-api-tests.sh` starts disposable PostgreSQL and PostgREST
+  containers with two independent JWT users. It verifies ownership, RLS,
+  field constraints, atomic import, idempotence, and concurrent saves through the
+  database API. The containers and test users are removed after the test.
+- `python -m unittest discover -s tests` runs the existing dataset and Computer
+  Vision regression fixtures. See Phase 6 above for artifact verification.
+
+Hosted Supabase Auth and email delivery need a project configured through the
+Dashboard checklist.

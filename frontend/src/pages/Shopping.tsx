@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Check, Pencil, Plus, Trash2 } from 'lucide-react'
 import { CategoryIcon, EmptyState, Modal, PageHeading } from '../components/ui'
 import { addShopping, categories, categoryKeys, isLowStock, removeShopping, updateShopping,
@@ -8,11 +8,14 @@ import { useStore } from '../state'
 function ShoppingEditor({ item, close, save }: { item?: ShoppingItem; close: () => void; save: (draft: ShoppingDraft) => Promise<boolean> }) {
   const [draft, setDraft] = useState<ShoppingDraft>(item ?? { name: '', category: 'pantry', quantity: 1 })
   const [saving, setSaving] = useState(false)
+  const inFlight = useRef(false)
   async function submit(event: FormEvent) {
     event.preventDefault()
+    if (inFlight.current) return
+    inFlight.current = true
     setSaving(true)
-    if (await save(draft)) close()
-    else setSaving(false)
+    try { if (await save(draft)) close() }
+    finally { inFlight.current = false; setSaving(false) }
   }
   return <Modal title={item ? 'Edit shopping item' : 'Add to shopping list'} close={close}>
     <form className="form-grid" onSubmit={submit}>
@@ -30,7 +33,8 @@ function ShoppingEditor({ item, close, save }: { item?: ShoppingItem; close: () 
 
 export function Shopping() {
   const { state, change } = useStore()
-  const [editor, setEditor] = useState<'new' | ShoppingItem>()
+  const [editor, setEditor] = useState<string>()
+  const editing = state.shopping.find((item) => item.id === editor)
   const available = state.inventory.filter((item) => isLowStock(item)
     && !state.shopping.some((row) => row.sourceItemId === item.id && !row.purchased))
   const active = state.shopping.filter((item) => !item.purchased)
@@ -44,7 +48,7 @@ export function Shopping() {
       <div className="shopping-text"><strong className={item.checked && !item.purchased ? 'checked-label' : ''}>{item.name}</strong>
         <small>{categories[item.category]} · Qty {item.quantity}{item.demo && ' · Sample'}</small></div>
       {!item.purchased && <button className="button subtle purchase-button" onClick={() => void change((s) => updateShopping(s, item.id, { purchased: true }), 'Marked as purchased.')}>Mark purchased</button>}
-      <button className="icon-button" aria-label={`Edit ${item.name}`} onClick={() => setEditor(item)}><Pencil size={17} /></button>
+      <button className="icon-button" aria-label={`Edit ${item.name}`} onClick={() => setEditor(item.id)}><Pencil size={17} /></button>
       <button className="icon-button" aria-label={`Remove ${item.name}`} onClick={() => void change((s) => removeShopping(s, item.id), 'Shopping item removed.')}><Trash2 size={17} /></button>
     </div>
   }
@@ -65,8 +69,15 @@ export function Shopping() {
         <p>To track a purchase in your inventory, add it separately.</p>{purchased.map(render)}
       </section>}
     </div>
-    {editor && <ShoppingEditor item={editor === 'new' ? undefined : editor} close={() => setEditor(undefined)}
+    {(editor === 'new' || editing) && <ShoppingEditor
+      key={editing ? JSON.stringify([editing.id, editing.name, editing.category, editing.quantity]) : 'new'} item={editing} close={() => setEditor(undefined)}
       save={(draft) => editor === 'new' ? change((s) => addShopping(s, draft), 'Added to shopping list.')
-        : change((s) => updateShopping(s, editor.id, draft), 'Shopping item updated.')} />}
+        : change((s) => {
+          const current = s.shopping.find((item) => item.id === editing?.id)
+          if (!current || current.name !== editing?.name || current.category !== editing.category || current.quantity !== editing.quantity) {
+            throw new Error('This shopping item changed. Review the latest version before saving.')
+          }
+          return updateShopping(s, current.id, draft)
+        }, 'Shopping item updated.')} />}
   </>
 }

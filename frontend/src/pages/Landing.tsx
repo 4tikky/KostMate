@@ -1,6 +1,8 @@
 import { ArrowDown, ArrowRight, CalendarDays, Camera, CircleCheck, Clock3, Menu, PackageCheck, ScanLine, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../auth'
+import { supabase } from '../domain/supabase'
 import { CategoryIcon, Logo } from '../components/ui'
 import { categories, type Category } from '../domain/inventory'
 import { projectMetrics } from '../domain/project'
@@ -17,6 +19,7 @@ const steps = [
 ]
 
 export function Landing() {
+  const { session } = useAuth()
   const [menu, setMenu] = useState(false)
   return <div className="landing">
     <header className="public-header page-width">
@@ -27,6 +30,7 @@ export function Landing() {
       <nav className={`public-nav ${menu ? 'open' : ''}`} id="public-nav" aria-label="Main navigation">
         <a href="#categories" onClick={() => setMenu(false)}>Features</a><a href="#how" onClick={() => setMenu(false)}>How it works</a>
         <Link to="/about">About</Link>
+        {supabase.client && <Link to={session ? "/account" : "/login"}>{session ? "Account" : "Sign in"}</Link>}
       </nav>
       <Link className="button primary header-cta" to="/dashboard">Get Started <ArrowRight size={16} /></Link>
     </header>

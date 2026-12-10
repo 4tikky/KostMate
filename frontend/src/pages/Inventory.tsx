@@ -113,9 +113,14 @@ export function Inventory() {
       action={inventory.length
         ? <button className="button secondary" onClick={() => { setCategory('all'); setStatus('all'); query('q', undefined, true) }}>Clear filters</button>
         : <div className="inline-actions">{addButton}<ScanLink>Open scanner</ScanLink></div>} />}
-    {(adding || (active && editing)) && <ItemForm key={active?.id ?? 'new'} title={adding ? 'Add item' : 'Edit item'} initial={adding ? undefined : active}
+    {(adding || (active && editing)) && <ItemForm key={active ? `${active.id}:${active.updatedAt}` : 'new'} title={adding ? 'Add item' : 'Edit item'} initial={adding ? undefined : active}
       close={close} save={(draft) => active && !adding
-        ? change((s) => editInventory(s, active.id, draft), 'Item updated.')
+        ? change((s) => {
+          if (s.inventory.find((item) => item.id === active.id)?.updatedAt !== active.updatedAt) {
+            throw new Error('This item changed. Open the latest version before saving.')
+          }
+          return editInventory(s, active.id, draft)
+        }, 'Item updated.')
         : change((s) => addInventory(s, [draft]), 'Item added.')} />}
     {active && !editing && !deleting && <ItemDetails item={active} days={settings.warningDays} close={close} edit={() => setEditing(true)} remove={() => setDeleting(true)} />}
     {active && deleting && <Confirm title={`Delete ${active.name}?`} detail="This removes the item and its date information from your inventory."

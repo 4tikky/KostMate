@@ -6,6 +6,11 @@ import { resetSamples, type Settings as Preferences } from '../domain/inventory'
 import { useStore } from '../state'
 
 export function Settings() {
+  const { state, cloud } = useStore()
+  return <PreferencesForm key={JSON.stringify(state.settings)} cloud={cloud} />
+}
+
+function PreferencesForm({ cloud }: { cloud: boolean }) {
   const { state, change } = useStore()
   const [draft, setDraft] = useState(state.settings)
   const [reset, setReset] = useState<'reset' | 'remove'>()
@@ -16,12 +21,21 @@ export function Settings() {
     const warningDays = draft.warningDays
     if (!Number.isInteger(warningDays) || warningDays < 0 || warningDays > 365) return
     setSaving(true)
-    await change((s) => ({ ...s, settings: { ...draft, displayName: draft.displayName.trim() } }), 'Preferences saved.')
+    await change((s) => {
+      if (cloud && JSON.stringify(s.settings) !== JSON.stringify(state.settings)) {
+        throw new Error('Preferences changed. Review the latest settings before saving.')
+      }
+      return { ...s, settings: { ...draft, displayName: draft.displayName.trim() } }
+    }, 'Preferences saved.')
     setSaving(false)
   }
   return <>
     <PageHeading title="Settings" detail="Make KostMate feel like yours." />
     <div className="settings-stack">
+      <section className="card panel"><h2>Workspace</h2>
+        <p>{cloud ? 'Item details and preferences sync to your account. Photos stay on this device.' : 'Guest inventory is saved on this device.'}</p>
+        <Link className="text-link" to={cloud ? '/account' : '/login'}>{cloud ? 'Manage account' : 'Sign in or create an account'} <ArrowRight size={16} /></Link>
+      </section>
       <section className="card panel"><h2>Profile and preferences</h2>
         <form className="form-grid" onSubmit={save}>
           <label>Display name<input autoComplete="nickname" maxLength={60} value={draft.displayName} placeholder="Your name" onChange={(e) => setDraft({ ...draft, displayName: e.target.value })} /></label>

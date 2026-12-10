@@ -411,3 +411,14 @@ textarea { resize: vertical; }
 .scan-timing dl { display: grid; gap: 4px; margin-top: 8px; }
 .scan-timing dl > div { display: flex; justify-content: space-between; gap: 8px; }
 .scan-timing dd { margin: 0; }
+
+.auth-shell { min-height: 100dvh; display: grid; place-items: center; padding: 20px; }
+.auth-panel { width: min(100%, 440px); padding: clamp(20px, 5vw, 34px); }
+.auth-panel h1 { font-size: clamp(1.7rem, 4vw, 2.25rem); margin: 20px 0 14px; }
+.auth-form { display: grid; gap: 14px; margin: 12px 0; }
+.auth-form label { display: grid; gap: 6px; font-weight: 600; }
+.auth-form button { justify-self: start; }
+.auth-links { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 18px; font-size: .9rem; }
+.auth-links a { text-decoration: underline; text-underline-offset: 3px; }
+.workspace-status { display: flex; flex-wrap: wrap; gap: 8px 14px; margin: 0 0 14px; font-size: .86rem; }
+.workspace-error, .guest-import { margin-bottom: 16px; }
