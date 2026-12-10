@@ -168,3 +168,35 @@ ignored by Git.
 The public dataset passed structural validation. Semantic completeness and
 some augmentation/session lineage remain unverified. Public split scores do
 not establish performance on independently collected boarding-house images.
+
+## Phase 5 frontend
+
+Use Node.js 20.19+ or a current Node.js LTS. From the repository root:
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the address Vite prints. The public landing page links to the workspace
+and the interactive scanner demo. Add personal items directly or load optional
+sample inventory from the dashboard or Settings. Personal records and preferences
+persist in this browser through local storage. Sample records are labeled and can
+be reset separately.
+
+The scanner uses a simulated `DetectionService`. The app stores accepted
+simulated suggestions as such, and dates come from entries you supply. The
+`InventoryRepository` and `DetectionService` interfaces provide integration
+points for Supabase and ONNX Runtime Web in a future phase.
+
+```sh
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+Set `PLAYWRIGHT_CHROMIUM_PATH` to use an existing Chromium executable. The
+production build is generated in `frontend/dist/`. When serving it on a static
+host, configure a fallback to `index.html` for direct visits to application routes.

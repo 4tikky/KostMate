@@ -21,3 +21,10 @@ reports/samples/*
 /reports/phase3/
 /runs/
 /phase3_work/
+
+# Frontend dependencies and generated output
+/frontend/node_modules/
+/frontend/dist/
+/frontend/playwright-report/
+/frontend/test-results/
+/frontend/*.tsbuildinfo
