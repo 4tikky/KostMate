@@ -3,11 +3,24 @@ import { detectable, itemDraft, titleCase, type Category, type DetectedClass, ty
 export type Bounds = { x: number; y: number; width: number; height: number }
 export type Detection = {
   id: string; name: string; category: Category; quantity: number
-  detectedClass?: DetectedClass; confidence?: number; bounds?: Bounds; source?: ItemDraft['detectionOrigin']
+  detectedClass?: DetectedClass; originalDetectedClass?: DetectedClass; confidence?: number; bounds?: Bounds; source?: ItemDraft['detectionOrigin']
 }
 
+export type ScanStage = 'starting' | 'downloading' | 'initializing' | 'preprocessing' | 'detecting' | 'postprocessing'
+export type ScanTimings = {
+  modelDownloadMs: number; sessionInitMs: number; preprocessingMs: number; inferenceMs: number
+  postprocessingMs: number; totalMs: number; cold: boolean; provider: 'wasm' | 'webgpu'
+}
+export type DetectionOptions = {
+  signal?: AbortSignal; minimumConfidence?: number; onStage?: (stage: ScanStage) => void; onTimings?: (timings: ScanTimings) => void
+}
 export interface DetectionService {
-  detect(image: File | URL, options: { signal?: AbortSignal }): Promise<Detection[]>
+  detect(image: File | URL, options: DetectionOptions): Promise<Detection[]>
+}
+
+export function correctDetection(result: Detection, patch: Partial<Pick<Detection, 'name' | 'category' | 'quantity' | 'detectedClass'>>): Detection {
+  const changed = Object.entries(patch).some(([key, value]) => result[key as keyof Detection] !== value)
+  return { ...result, ...patch, source: changed && result.source === 'onnx' ? 'onnx_corrected' : result.source }
 }
 
 const fixtures: Array<[DetectedClass, number, Bounds]> = [
@@ -33,8 +46,9 @@ export class SimulatedDetectionService implements DetectionService {
 }
 
 export const reviewDetections = (results: Detection[], threshold: number) =>
-  results.filter((entry) => entry.confidence === undefined || entry.confidence >= threshold)
+  results.filter((entry) => entry.confidence === undefined || entry.confidence >= Math.fround(threshold))
 
 export const detectionDraft = (result: Detection): ItemDraft => ({
-  ...itemDraft(result.category), name: result.name, quantity: result.quantity, detectedClass: result.detectedClass, detectionOrigin: result.source,
+  ...itemDraft(result.category), name: result.name, quantity: result.quantity, detectedClass: result.detectedClass, originalDetectedClass: result.originalDetectedClass,
+  modelConfidence: result.originalDetectedClass ? result.confidence : undefined, detectionOrigin: result.source ?? 'manual',
 })

@@ -1,7 +1,7 @@
 import { ArrowUpRight, Boxes, ScanLine } from 'lucide-react'
 import { CategoryIcon, PageHeading } from '../components/ui'
 import { categories, detectable, titleCase, type Category } from '../domain/inventory'
-import { datasetSources, projectMetrics } from '../domain/project'
+import { datasetSources, projectMetrics, validationMetrics } from '../domain/project'
 
 export function About() {
   return <>
@@ -11,7 +11,7 @@ export function About() {
         <p>KostMate puts your groceries, skincare, and essentials in one inventory. Add items, record product dates, and make a shopping list before you head out.</p>
       </section>
       <section className="card panel"><h2><ScanLine size={22} /> Computer Vision workflow</h2>
-        <p>The project fine-tuned YOLO26n, a lightweight single-stage object detector, for 12 inventory classes and validated an ONNX export with ONNX Runtime. This frontend demonstrates the review flow with simulated detections.</p>
+        <p>The project fine-tuned YOLO26n, a lightweight single-stage object detector, for 12 inventory classes and validated an ONNX export with ONNX Runtime. The scanner runs the exported model locally in your browser.</p>
         <div className="about-counts">
           <div><strong>5,537</strong><span>Images</span></div>
           <div><strong>10,067</strong><span>Bounding boxes</span></div>
@@ -20,12 +20,16 @@ export function About() {
         </div>
       </section>
       <section className="card panel"><h2>Model evaluation</h2>
+        <p>Dataset split: 3,832 training images, 887 validation images, and 818 test images.</p>
+        <h3>Validation split</h3>
+        <div className="metric-grid inside">
+          {validationMetrics.map(([key, value]) => <div key={key}><strong>{value}</strong><span>{key}</span></div>)}
+        </div>
         <h3>Held-out test split</h3>
         <div className="metric-grid inside">
           {projectMetrics.map(([key, value]) => <div key={key}><strong>{value}</strong><span>{key}</span></div>)}
         </div>
-        <h3>Validation split</h3><p>Validation metrics are unavailable in the project materials supplied for this frontend.</p>
-        <p className="form-hint">Test values come from the project brief’s reported Phase 3 results.</p>
+        <p className="form-hint">Accuracy values come from the reported Phase 3 results. The scanner measures browser runtime separately on your device.</p>
       </section>
       <section className="card panel"><h2><Boxes size={22} /> Supported classes</h2>
         <div className="supported-grid">
@@ -41,7 +45,7 @@ export function About() {
       </section>
       <section className="card panel"><h2>Model and date limitations</h2>
         <p>The model identifies visual categories. Your entries supply expiration dates and period-after-opening information. Product safety, exact brand, and remaining contents require other evidence.</p>
-        <p>Some public labels and augmentation or capture-session relationships remain unverified. Public test scores alone cannot establish accuracy in student boarding houses.</p>
+        <p>Some public labels and augmentation or capture-session relationships remain unverified. Class imbalance affects results. Lipstick and toothbrush were weaker classes on the held-out test. The model has had limited real-world evaluation in student boarding houses.</p>
       </section>
     </div>
   </>

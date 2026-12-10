@@ -20,7 +20,9 @@ export type ItemDraft = {
   name: string
   category: Category
   detectedClass?: DetectedClass
-  detectionOrigin?: 'simulated' | 'onnx'
+  detectionOrigin?: 'simulated' | 'onnx' | 'onnx_corrected' | 'manual'
+  originalDetectedClass?: DetectedClass
+  modelConfidence?: number
   quantity: number
   unit: string
   brand?: string
@@ -135,7 +137,7 @@ export function validateItem(item: ItemDraft) {
 }
 
 export function itemDraft(category: Category = 'pantry'): ItemDraft {
-  return { name: '', category, quantity: 1, unit: 'pcs', purchasedOn: localToday(), expiryKind: 'unknown', notes: '' }
+  return { name: '', category, detectionOrigin: 'manual', quantity: 1, unit: 'pcs', purchasedOn: localToday(), expiryKind: 'unknown', notes: '' }
 }
 
 function activity(state: AppState, message: string, demo?: boolean) {

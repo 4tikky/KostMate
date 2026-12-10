@@ -1,3 +1,8 @@
+export const validationMetrics = [
+  ['Precision', '88.41%'], ['Recall', '83.24%'], ['F1-score', '85.75%'],
+  ['mAP@50', '88.31%'], ['mAP@50–95', '64.83%'],
+] as const
+
 export const projectMetrics = [
   ['Precision', '90.72%'], ['Recall', '80.96%'], ['F1-score', '85.56%'],
   ['mAP@50', '86.38%'], ['mAP@50–95', '63.36%'],

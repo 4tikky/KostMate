@@ -401,3 +401,13 @@ textarea { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+.scanner-samples { display: flex; flex-wrap: wrap; gap: 8px; margin: 3px 0 14px; }
+.sample-photo { display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border: 1px solid var(--line); background: #fafbf7; border-radius: 8px; font-size: .77rem; color: var(--deep); }
+.sample-photo[aria-pressed="true"] { border-color: var(--sage); }
+.sample-photo img { width: 33px; height: 28px; object-fit: cover; border-radius: 5px; }
+.scan-timing { margin-top: 12px; color: var(--muted); font-size: .8rem; }
+.scan-timing summary { cursor: pointer; font-weight: 600; color: var(--deep); }
+.scan-timing dl { display: grid; gap: 4px; margin-top: 8px; }
+.scan-timing dl > div { display: flex; justify-content: space-between; gap: 8px; }
+.scan-timing dd { margin: 0; }

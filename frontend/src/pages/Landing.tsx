@@ -78,7 +78,7 @@ export function Landing() {
         <div className="page-width feature-grid">
           <div className="feature-card">
             <ScanLine size={27} /><h2>A quicker way to add items.</h2>
-            <p>The project’s YOLO26n detector recognizes 12 everyday object classes. The interactive demo uses simulated detections so you can try the review flow.</p>
+            <p>The project’s YOLO26n detector recognizes 12 everyday object classes. Try browser-based detection with a sample image and review the suggested items.</p>
             <Link className="text-link" to="/scan?demo=1">Open the scan demo <ArrowRight size={16} /></Link>
           </div>
           <div className="feature-card">

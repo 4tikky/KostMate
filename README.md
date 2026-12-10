@@ -185,10 +185,9 @@ sample inventory from the dashboard or Settings. Personal records and preference
 persist in this browser through local storage. Sample records are labeled and can
 be reset separately.
 
-The scanner uses a simulated `DetectionService`. The app stores accepted
-simulated suggestions as such, and dates come from entries you supply. The
-`InventoryRepository` and `DetectionService` interfaces provide integration
-points for Supabase and ONNX Runtime Web in a future phase.
+The scanner uses the Phase 6 `OnnxDetectionService`. Dates come from entries
+you supply. The `InventoryRepository` remains a local-storage adapter with an
+interface for future Supabase integration.
 
 ```sh
 npm test
@@ -200,3 +199,57 @@ npm run test:e2e
 Set `PLAYWRIGHT_CHROMIUM_PATH` to use an existing Chromium executable. The
 production build is generated in `frontend/dist/`. When serving it on a static
 host, configure a fallback to `index.html` for direct visits to application routes.
+
+## Phase 6 browser inference
+
+Run the frontend and open `/scan`. Choose the kitchen sample or an image file
+and press **Detect objects**. The first scan loads the model and WASM; later
+scans reuse the session. The confidence threshold starts at 25%. Review boxes,
+correct classes or quantities, remove mistakes, and save the items you want.
+Add brand and product dates in Inventory. Uploaded image data is processed
+locally in a worker. The current gallery contains the Phase 5 mixed kitchen
+illustration. Add approved standalone food, skincare, and daily-essentials
+photos to `frontend/src/domain/onnx/samples.ts` as they become available.
+
+Use HTTPS or localhost for browser model hash verification. Standard Vite
+builds bundle version-matched worker and WASM assets and copy `public/models/`.
+Serve `*.wasm` as `application/wasm` and keep static asset routes out of the SPA
+fallback. With `VITE_KOSTMATE_WEBGPU=1`, supported browsers can try WebGPU, with
+a WASM retry if creation or inference fails. WASM is the default.
+
+The model and matching contract are in `frontend/public/models/`. To verify
+the artifact locally with the Phase 3 Python dependencies installed:
+
+```sh
+python -m scripts.verify_browser_model frontend/public/models/kostmate-yolo26n.onnx \
+  --output /tmp/kostmate-yolo26n.metadata.json
+```
+
+Add `--phase3-metadata /path/to/model_metadata.json` to verify a separate
+Phase 3 report when available. The browser checks the committed metadata and
+artifact SHA-256 before creating its session.
+
+The browser tests distinguish mocked UI flows from actual model inference.
+To reproduce the numerical comparisons, set `KOSTMATE_BROWSER_RESULT` and
+`KOSTMATE_PARITY_DIR` when running the Chromium suite, then pass the model,
+image, and resulting JSON to `python -m scripts.compare_browser_inference`:
+
+```sh
+cd frontend
+KOSTMATE_BROWSER_RESULT=/tmp/kostmate-browser.json KOSTMATE_PARITY_DIR=/tmp/kostmate-parity npm run test:e2e
+cd ..
+python -m scripts.compare_browser_inference frontend/public/models/kostmate-yolo26n.onnx \
+  frontend/public/images/kitchen.webp /tmp/kostmate-browser.json /tmp/kostmate-comparison.json
+```
+
+Browser outputs and timings are documented in
+[the Phase 6 verification report](reports/phase6/README.md). Desktop and mobile
+runtime performance depend on device and browser. Browser image decoding may
+differ from OpenCV for embedded color profiles, orientation metadata, and
+transparent or animated images. Images with transparency are composited
+against padding color; inference uses one decoded frame.
+
+The model embeds an Ultralytics AGPL-3.0 license. The model notice and applicable
+upstream license text are included in `frontend/public/models/`. ONNX Runtime
+Web's MIT notice is under `frontend/public/`. Confirm public distribution terms
+for the model, application, and dataset sources before hosting the build.

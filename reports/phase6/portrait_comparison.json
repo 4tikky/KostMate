@@ -1,0 +1,67 @@
+{
+  "image": "portrait.png",
+  "image_sha256": "5ca45472db54e26043bb92ca0325d5cdceb274700fac562608b7816d20e59693",
+  "model_sha256": "82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff",
+  "confidence": 0.25,
+  "original_size": {
+    "width": 640,
+    "height": 960
+  },
+  "browser": "156.0.8078.79",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "python_ort": "1.32.0",
+  "matched": [
+    {
+      "class_id": 1,
+      "class_name": "banana",
+      "iou": 0.9999891998622263,
+      "python_confidence": 0.7080953121185303,
+      "chromium_confidence": 0.7081092596054077,
+      "confidence_abs_difference": 1.3947486877441406e-05,
+      "python_xyxy_px": [
+        28.390274047851562,
+        426.3133239746094,
+        520.576904296875,
+        763.1880493164062
+      ],
+      "chromium_xyxy_px": [
+        28.390777587890625,
+        426.3160400390625,
+        520.57763671875,
+        763.1881256103516
+      ],
+      "coordinate_abs_differences_px": [
+        0.0005035400390625,
+        0.002716064453125,
+        0.000732421875,
+        7.62939453125e-05
+      ]
+    }
+  ],
+  "unmatched_python": [],
+  "unmatched_chromium": [],
+  "first_chromium_ms": {
+    "modelDownloadMs": 112.79999999701977,
+    "sessionInitMs": 900.2000000029802,
+    "preprocessingMs": 148.69999999552965,
+    "inferenceMs": 610.6000000014901,
+    "postprocessingMs": 2.5,
+    "totalMs": 1805.5,
+    "cold": true,
+    "provider": "wasm"
+  },
+  "repeat_chromium_ms": {
+    "modelDownloadMs": 0,
+    "sessionInitMs": 0,
+    "preprocessingMs": 41.29999999701977,
+    "inferenceMs": 320.5,
+    "postprocessingMs": 0.3999999985098839,
+    "totalMs": 365.80000000447035,
+    "cold": false,
+    "provider": "wasm"
+  },
+  "interpretation": "Same input and threshold per case, greedy same-class IoU >= 0.50. Benchmark is local Chromium; no mobile device performance claim."
+}

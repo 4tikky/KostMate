@@ -1,0 +1,119 @@
+{
+  "image": "square.png",
+  "image_sha256": "61f60b81382c7c3da26fecd29a56783a34c058160426a8c79831d881550c6198",
+  "model_sha256": "82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff",
+  "confidence": 0.25,
+  "original_size": {
+    "width": 840,
+    "height": 840
+  },
+  "browser": "156.0.8078.79",
+  "viewport": {
+    "width": 1280,
+    "height": 720
+  },
+  "python_ort": "1.32.0",
+  "matched": [
+    {
+      "class_id": 1,
+      "class_name": "banana",
+      "iou": 0.9999997622953216,
+      "python_confidence": 0.2981352210044861,
+      "chromium_confidence": 0.2980967164039612,
+      "confidence_abs_difference": 3.8504600524902344e-05,
+      "python_xyxy_px": [
+        25.63011932373047,
+        318.0418395996094,
+        515.5202026367188,
+        642.7267456054688
+      ],
+      "chromium_xyxy_px": [
+        25.63011932373047,
+        318.0418453216553,
+        515.5201034545898,
+        642.726739883423
+      ],
+      "coordinate_abs_differences_px": [
+        0.0,
+        5.7220458984375e-06,
+        9.918212890625e-05,
+        5.722045784750662e-06
+      ]
+    },
+    {
+      "class_id": 8,
+      "class_name": "serum",
+      "iou": 0.9999996878304315,
+      "python_confidence": 0.44131603837013245,
+      "chromium_confidence": 0.44131579995155334,
+      "confidence_abs_difference": 2.384185791015625e-07,
+      "python_xyxy_px": [
+        778.9136352539062,
+        611.9227294921875,
+        840.0,
+        734.1222534179688
+      ],
+      "chromium_xyxy_px": [
+        778.9136352539062,
+        611.9227638244629,
+        840.0,
+        734.1222496032715
+      ],
+      "coordinate_abs_differences_px": [
+        0.0,
+        3.4332275390625e-05,
+        0.0,
+        3.814697265625e-06
+      ]
+    },
+    {
+      "class_id": 1,
+      "class_name": "banana",
+      "iou": 0.9999995651130561,
+      "python_confidence": 0.5264835357666016,
+      "chromium_confidence": 0.526518702507019,
+      "confidence_abs_difference": 3.516674041748047e-05,
+      "python_xyxy_px": [
+        28.221994400024414,
+        315.0616760253906,
+        515.9581909179688,
+        641.9459228515625
+      ],
+      "chromium_xyxy_px": [
+        28.2220344543457,
+        315.06164360046387,
+        515.9582576751708,
+        641.9459609985352
+      ],
+      "coordinate_abs_differences_px": [
+        4.0054321285509786e-05,
+        3.24249267578125e-05,
+        6.675720203475066e-05,
+        3.814697265625e-05
+      ]
+    }
+  ],
+  "unmatched_python": [],
+  "unmatched_chromium": [],
+  "first_chromium_ms": {
+    "modelDownloadMs": 0,
+    "sessionInitMs": 0,
+    "preprocessingMs": 38.599999994039536,
+    "inferenceMs": 295.5,
+    "postprocessingMs": 0.5,
+    "totalMs": 335.30000000447035,
+    "cold": false,
+    "provider": "wasm"
+  },
+  "repeat_chromium_ms": {
+    "modelDownloadMs": 0,
+    "sessionInitMs": 0,
+    "preprocessingMs": 34.69999999552965,
+    "inferenceMs": 322.30000000447035,
+    "postprocessingMs": 0.10000000149011612,
+    "totalMs": 357.70000000298023,
+    "cold": false,
+    "provider": "wasm"
+  },
+  "interpretation": "Same input and threshold per case, greedy same-class IoU >= 0.50. Benchmark is local Chromium; no mobile device performance claim."
+}

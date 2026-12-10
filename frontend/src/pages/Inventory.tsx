@@ -33,7 +33,13 @@ function ItemDetails({ item, days, close, edit, remove }: {
       <div><dt>Estimated PAO deadline</dt><dd>{due.pao ? dateLabel(due.pao) : 'Unavailable'}</dd></div>
       <div><dt>Effective deadline</dt><dd>{due.date ? dateLabel(due.date) : 'Unavailable'}</dd></div>
       <div><dt>Low-stock threshold</dt><dd>{item.lowStockAt ?? 'Not set'}</dd></div>
-      {item.detectedClass && <div><dt>{item.detectionOrigin === 'simulated' ? 'Simulated suggestion' : item.demo ? 'Sample class' : 'Detected class'}</dt><dd>{item.detectedClass}</dd></div>}
+      <div><dt>Source</dt><dd>{item.detectionOrigin === 'onnx_corrected' ? 'Corrected model prediction'
+        : item.detectionOrigin === 'onnx' ? 'YOLO26n prediction' : item.detectionOrigin === 'simulated' ? 'Simulated suggestion'
+        : item.demo ? 'Sample item' : 'Manual entry'}</dd></div>
+      {item.detectedClass && <div><dt>Class</dt><dd>{item.detectedClass}</dd></div>}
+      {item.originalDetectedClass && <div><dt>Original model suggestion</dt>
+        <dd>{item.originalDetectedClass}{item.modelConfidence !== undefined && ' · ' + Math.round(item.modelConfidence * 100) + '%'}</dd>
+      </div>}
     </dl>
     {item.notes && <p className="item-notes">{item.notes}</p>}
     <div className="detail-actions">

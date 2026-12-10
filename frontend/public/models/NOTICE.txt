@@ -1,0 +1,9 @@
+KostMate YOLO26n model
+Original model architecture and export tooling: Ultralytics YOLO26n v8.4.231
+Artifact: kostmate-yolo26n.onnx
+SHA-256: 82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff
+KostMate training and export workflow: https://github.com/4tikky/KostMate
+Upstream corresponding tooling: https://github.com/ultralytics/ultralytics/tree/v8.4.231
+Embedded license: AGPL-3.0 License (https://ultralytics.com/license)
+See LICENSE-ULTRALYTICS.txt for the license text. The approved public training
+sources and their attribution links are listed on the KostMate About page.
