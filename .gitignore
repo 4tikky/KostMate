@@ -16,3 +16,8 @@ reports/figures/*
 !reports/figures/.gitkeep
 reports/samples/*
 !reports/samples/.gitkeep
+
+# Phase 3 run artifacts and staging data
+/reports/phase3/
+/runs/
+/phase3_work/

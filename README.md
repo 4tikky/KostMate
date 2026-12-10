@@ -126,3 +126,45 @@ Unknown licenses require a check before redistribution.
 
 Set `review_mode = "manual_review"` in B to use the optional advanced
 stratified workflow and individual evaluation review. Stop before training.
+
+## Phase 3 YOLO26n training in Colab
+
+Open [the Phase 3 notebook](notebooks/04_model_training.ipynb) and select
+**Runtime → Change runtime type → GPU**. Run **A–C** to install the pinned
+Ultralytics release and verify the existing approved Phase 2B artifact. The
+notebook uses the approved local directory or the previously saved Drive ZIP.
+It checks the approval digest, image and label hashes, class IDs, declared
+counts and group isolation. A disposable copy keeps Ultralytics caches out of
+the approved dataset. No source dataset acquisition is involved.
+
+1. **D–E:** Review the baseline configuration and keep the printed experiment
+   ID. Start a new experiment with `experiment_action = "new"`.
+2. **F:** Set `run_training = True`. Baseline settings are pretrained YOLO26n,
+   100 epochs, 640 px, batch 16, patience 15, seed 26 and AMP. If CUDA runs out
+   of memory, try batch 8 or 4 with the same architecture.
+3. **G–I:** Evaluate `best.pt` on validation. Set `model_selection_frozen` and
+   `run_test` only after the final checkpoint is chosen. Review diagnostic
+   images and try independent boarding-house uploads without mixing them into
+   the approved splits.
+4. **J–K:** Export the FP32 ONNX graph and compare it with CPU PyTorch on the
+   same validation inputs. Review the measured tensor interface and parity
+   report. Export the report ZIP after running the analyses you need.
+
+For **resume**, rerun A–D, enter the same experiment ID in E, set
+`experiment_action = "resume"`, and enable F. The notebook restores
+`weights/last.pt` and the previous results from Drive. Keep the same dataset,
+architecture and original training settings. You can adjust batch size,
+GPU index and workers. An interrupted run must have an optimizer-bearing
+checkpoint. Use `experiment_action = "open"` for a completed experiment.
+
+Local output is under `/content/KostMate/reports/phase3/<experiment_id>/`.
+The Drive mirror is
+`MyDrive/KostMate/phase3/experiments/baseline_yolo26n/<experiment_id>/`.
+Each experiment stores weights, logs, the training configuration, predictions,
+and a `reports/` directory. Once generated, the ONNX model is in `weights/`,
+with `model_metadata.json` at the experiment root. Generated artifacts are
+ignored by Git.
+
+The public dataset passed structural validation. Semantic completeness and
+some augmentation/session lineage remain unverified. Public split scores do
+not establish performance on independently collected boarding-house images.

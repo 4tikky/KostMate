@@ -1,0 +1,27 @@
+# Approved Phase 2B artifact and the observed counts supplied by the project owner.
+dataset:
+  directory: trusted-20261210T040440498433Z
+  sha256: e01d853c83e3be95dffdcf69318a077060ff2a21ef0d5d8b4b933f9ae9bec442
+  groups: 1806
+  splits:
+    train: {images: 3832, boxes: 7099}
+    val: {images: 887, boxes: 1419}
+    test: {images: 818, boxes: 1549}
+training:
+  model: yolo26n.pt
+  task: detect
+  epochs: 100
+  imgsz: 640
+  batch: 16
+  patience: 15
+  optimizer: auto
+  seed: 26
+  amp: true
+  device: 0
+  workers: 2
+  save: true
+  save_period: 5
+  val: true
+  plots: true
+  deterministic: true
+  nms: false  # Capture the one-to-one deployment head during validation.
