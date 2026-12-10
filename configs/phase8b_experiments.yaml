@@ -1,0 +1,55 @@
+# Design only. These are not runnable training commands.
+baseline:
+  experiment: baseline-20261210T050311Z
+  architecture: YOLO26n
+  onnx_sha256: 82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff
+dataset_contract:
+  require_review_ready: true
+  development_yaml: development/data.yaml
+  development_sha256: null  # Freeze the approved candidate digest before either run.
+  independent_test_sha256: null  # Retain the separate sealed test digest.
+  model_selection_split: val
+  independent_test_access: only_after_both_checkpoints_and_operating_thresholds_are_frozen
+  diagnostic_images: exclude_from_all_splits
+common:
+  seed: 26
+  imgsz: 640
+  batch: 16
+  epochs: 100
+  patience: 15
+  amp: true
+  optimizer: AdamW
+  lr0: 0.001
+  nms: false
+  # Avoid synthetic cutout, aggressive color changes and mosaic in the first controlled run.
+  train_augmentation:
+    mosaic: 0.0
+    mixup: 0.0
+    copy_paste: 0.0
+    hsv_h: 0.01
+    hsv_s: 0.20
+    hsv_v: 0.20
+    degrees: 5.0
+    translate: 0.05
+    scale: 0.15
+    fliplr: 0.25
+  report_confidences: [0.10, 0.15, 0.25, 0.50]
+  onnx:
+    opset: 17
+    precision: fp32
+    end_to_end: true
+    nms: false
+experiments:
+  A:
+    architecture: YOLO26n
+    initialization: phase3_baseline_best_checkpoint
+    checkpoint_sha256_source: phase3_model_metadata_best_pt_sha256
+  B:
+    architecture: YOLO26s
+    initialization: official_pretrained_yolo26s
+    initialization_sha256: null  # Verify and record separately before training.
+metrics:
+  detection: [precision, recall, f1, map50, map50_95, per_class_ap50, per_class_ap50_95]
+  strata: [independent_real_world, single, same_category, mixed_category, negative, size, priority_confusions]
+  counting: [per_image_absolute_count_error, signed_count_bias, exact_count_rate]
+  browser: [cold_latency_ms, warm_latency_ms, p50, p95, onnx_bytes]

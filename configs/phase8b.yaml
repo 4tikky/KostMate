@@ -1,0 +1,12 @@
+seed: 26
+validation_fraction: 0.20
+near_threshold: 5
+expected_diagnostic_images: 9
+collection_targets:
+  single: 120
+  same_category: 30
+  mixed_category: 50
+  independent_test: 60
+  test_groups_per_class: 3
+  validation_groups_per_class: 2
+  minority_training_groups: 12

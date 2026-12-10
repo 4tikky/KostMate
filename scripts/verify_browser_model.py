@@ -3,9 +3,6 @@ import argparse
 import json
 from pathlib import Path
 
-import onnx
-import onnxruntime as ort
-
 from scripts.prepare_dataset import digest
 from scripts.model_export import inspect_onnx
 
@@ -14,6 +11,9 @@ CLASSES = ("apple", "banana", "bread", "egg", "lipstick", "milk", "moisturizer",
 
 
 def verify(model_path, phase3_path=None):
+    import onnx
+    import onnxruntime as ort
+
     graph = onnx.load(model_path, load_external_data=False)
     if any(initializer.data_location == onnx.TensorProto.EXTERNAL for initializer in graph.graph.initializer):
         raise ValueError("Expected one self-contained ONNX file")

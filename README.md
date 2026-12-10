@@ -577,3 +577,16 @@ photos separate from approved validation images. The
 [Phase 8A audit and Colab instructions](reports/phase8a/README.md) document the
 measured fixture results, open parity and data-quality checks, and improvement
 plan. No training or model replacement is involved.
+
+## Phase 8B V2 dataset preparation
+
+Read the [improvement strategy](docs/phase8b/README.md), [public source inventory](docs/phase8b/candidates.md)
+and [collection and annotation protocol](docs/phase8b/collection_and_annotations.md).
+Open [the acquisition and preparation notebook](notebooks/06_dataset_improvement_v2.ipynb)
+in Colab. Restore the approved V1 data from Drive, review licensing and
+all new annotations, then seal a separate independent test collection.
+Build and verify a versioned V2 candidate with the custodian's test SHA-256.
+The builder keeps earlier diagnostic images and V1 evaluation images out
+of training, reports coverage, and exports development and held-out data
+separately. The [experiment design](configs/phase8b_experiments.yaml) is
+for review before training.
