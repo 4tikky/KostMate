@@ -4,9 +4,67 @@
 
 *Scan it. Track it. Never forget it.*
 
-Phase 1 covers public dataset acquisition, structural and manual annotation auditing,
-duplicate detection and feasibility analysis. See the [current audit](reports/dataset_audit.md)
-and [feasibility recommendation](reports/feasibility_recommendation.md).
+KostMate helps students track groceries, skincare, and daily essentials. Scan
+a photo with YOLO26n, correct the suggested items, and add them to your inventory.
+Track expiry and period after opening (PAO), spot low stock, and keep a shopping
+list. The scanner and guest workspace work without an account. A Supabase account
+syncs item details, shopping, and preferences across devices.
+
+- [Run the frontend locally](#phase-5-frontend)
+- [Deploy to Vercel and configure Supabase](#phase-8-vercel-deployment)
+- [Run the production acceptance checklist](#manual-production-testing-checklist)
+- [Read about the dataset audit](reports/dataset_audit.md) and [feasibility analysis](reports/feasibility_recommendation.md)
+
+## Architecture and stack
+
+```mermaid
+flowchart LR
+  UI["React, TypeScript and Vite"] --> Scanner["Browser worker"]
+  Scanner --> ORT["ONNX Runtime Web and YOLO26n"]
+  UI --> Guest["Guest repository and local storage"]
+  UI --> Auth["Supabase Auth"]
+  UI --> Cloud["Supabase repository"]
+  Cloud --> DB["PostgreSQL, revision-checked RPCs and RLS"]
+```
+
+The frontend uses React Router and Tailwind CSS. Image decoding, inference, and
+box restoration run on the device. The Web Worker uses WASM by default, with
+optional WebGPU and WASM fallback. Supabase Auth handles sessions, and PostgreSQL
+stores user-owned records. Item photos remain on the device. The data and model
+pipeline uses Python, Google Colab, Roboflow Universe, and Ultralytics YOLO26n.
+
+## Reported model evaluation and dataset attribution
+
+The [Phase 3 results used by About](frontend/src/domain/project.ts) report these
+scores on the prepared 12-class dataset. The dataset contains 5,537 images and
+10,067 boxes. Phase 8 verifies the existing inference build without rerunning the
+model evaluation. The standalone Phase 3 evaluation export is stored separately
+from this checkout.
+
+| Split | Images | Precision | Recall | F1 | mAP@50 | mAP@50–95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Train | 3,832 | — | — | — | — | — |
+| Validation | 887 | 88.41% | 83.24% | 85.75% | 88.31% | 64.83% |
+| Held-out test | 818 | 90.72% | 80.96% | 85.56% | 86.38% | 63.36% |
+
+Dataset credit goes to the following Roboflow Universe projects. Check the
+exact source versions and license evidence in the Phase 2B attribution export
+and on each source page before distributing source or derived data.
+
+- [Supermarket Items by endexspace](https://universe.roboflow.com/endexspace/supermarket-items-yolov7)
+- [Grocery Items by nadhirahs](https://universe.roboflow.com/nadhirahs/grocery-items-obs1y-hopml)
+- [SkinCare Detection by fluffy-fuv4j](https://universe.roboflow.com/fluffy-fuv4j/skincare-detection-kpjso)
+- [Cosmetic Products YOLO by cosmeticproductfyp](https://universe.roboflow.com/cosmeticproductfyp/cosmetic_products_yolo-fccyr)
+- [Personal Care Products by lab-9figi](https://universe.roboflow.com/lab-9figi/personal-care-products)
+
+The 12-class model has limited evaluation on student boarding-house photos.
+Public annotations can be incomplete, class frequency and sample coverage
+vary, and lipstick and toothbrush were weaker on the reported test split.
+Review every suggestion, especially similar-looking products. Expiry and PAO
+depend on the dates entered by the user. Browser speed varies by device, and
+the [Phase 6 runtime comparison](reports/phase6/README.md) used one illustration
+and its crops. See the [model notice](frontend/public/models/NOTICE.txt) for
+Ultralytics licensing.
 
 ## Local reproduction
 
@@ -292,12 +350,8 @@ activity. The scanner runs on the device in either mode.
    the separate guest inventory, then use `/forgot-password` to verify delivery
    and password reset. For an isolation smoke test, sign in as a second test
    account and confirm its workspace starts empty.
-6. When you deploy later, set the Vercel build root to `frontend`, add the same
-   two public environment variables, and configure the SPA rewrite so direct
-   visits to `/auth/callback` and `/reset-password` reach the application. Set
-   Supabase **Site URL** to the production HTTPS origin and allowlist its two
-   exact redirect URLs. Add exact preview URLs only for specific previews
-   where you intend to test authentication.
+6. For hosting and production redirects, follow the
+   [Vercel and Supabase deployment steps](#phase-8-vercel-deployment).
 
 ### Schema and access control
 
@@ -393,3 +447,122 @@ schema reserves an optional image reference for future private storage.
 
 Hosted Supabase Auth and email delivery need a project configured through the
 Dashboard checklist.
+
+## Phase 8 Vercel deployment
+
+### Deploy from your Vercel account
+
+1. In Vercel, choose **Add New → Project**, import `4tikky/KostMate`, and use
+   `main` as the production branch.
+2. Set **Root Directory** to `frontend`. Confirm the project settings match
+   [frontend/vercel.json](frontend/vercel.json).
+
+   | Setting | Value |
+   | --- | --- |
+   | Framework Preset | Vite |
+   | Node.js Version | 22.x or a newer supported LTS |
+   | Install Command | `npm ci` |
+   | Build Command | `npm run build` |
+   | Output Directory | `dist` |
+
+3. Before selecting **Deploy**, add the following **Production** environment
+   variables. Vite embeds these browser settings at build time. Redeploy
+   after changing them. If testing authentication on a preview deployment,
+   set its environment variables and configure its exact redirect URLs too.
+
+   | Variable | Value |
+   | --- | --- |
+   | `VITE_SUPABASE_URL` | Your Supabase Project URL from **Connect** |
+   | `VITE_SUPABASE_PUBLISHABLE_KEY` | The publishable key from **Settings → API Keys** |
+
+   Keep `frontend/.env.local` local and Git-ignored. Supabase secret keys,
+   service-role keys, and database passwords belong outside the frontend.
+4. Select **Deploy**. Once Vercel shows the production deployment as ready, copy
+   the actual stable production HTTPS origin from **Project → Settings →
+   Domains**. Use this origin for Supabase and the tests below. It should
+   contain the scheme and hostname with no path or trailing slash.
+
+The Vercel config rewrites the app routes to `index.html` and keeps assets
+on their own URLs. Model, image, worker module, and WASM requests use static
+serving. Missing static files return 404. If you add a route in React Router,
+add its direct-navigation path to the Vercel rewrite list.
+
+### Configure production Supabase Auth
+
+1. Confirm the project has the [Phase 7 migration](supabase/migrations/20261210000000_phase7_workspace.sql).
+   The existing KostMate project was checked for the five tables, the two RPCs,
+   and denial of anonymous access. Apply the migration once if using a fresh
+   project.
+2. In Supabase, open **Authentication → URL Configuration**. Set **Site URL**
+   to the actual production origin copied from Vercel. Under **Redirect URLs**
+   add that exact origin followed by `/auth/callback` and, separately, by
+   `/reset-password`. Keep any needed localhost entries for development. Add
+   exact HTTPS entries for each preview origin used for test emails.
+3. In **Authentication → Providers → Email**, enable the email provider and
+   **Confirm email**. Enable new user signups. Keep `{{ .ConfirmationURL }}`
+   in the confirmation and password recovery email templates. Send fresh
+   links when testing the updated redirect settings.
+4. For recipients outside the project's team, configure **Authentication →
+   Email → SMTP Settings** with a verified sender and your mail provider's
+   host, port, username, and password. The built-in sender is rate-limited and
+   generally restricted to project team addresses. Store SMTP credentials in
+   Supabase. Verify receipts and links with both test mailboxes.
+
+### Manual production testing checklist
+
+These tests are pending on the production deployment. Use two test accounts
+and separate browser profiles. Use inventory entries you can delete after the test.
+
+- [ ] Visit each main route directly and reload it over HTTPS, including
+  `/dashboard`, `/scan`, `/inventory`, `/expiry`, `/shopping-list`,
+  `/settings`, `/about`, `/account`, `/login`, `/register`,
+  `/auth/callback`, `/forgot-password`, and `/reset-password`. Check that
+  the protected account page redirects a guest and recovery requires a valid link.
+- [ ] Register account A, confirm that the email arrives, and use its link to
+  return to the production app. Sign in, reload to verify session persistence,
+  and sign out. Confirm error feedback for invalid credentials.
+- [ ] Request password recovery, open the email link on the production
+  domain, set a new password, and sign in with that password.
+- [ ] As account A, create, edit and delete inventory items. Create a shopping
+  entry and edit preferences. In a second browser or device, sign in as A and
+  verify persisted data after refreshing. Leave different edits open on both
+  devices and check that a stale save prompts a refresh instead of overwriting.
+- [ ] Sign in as account B in a separate browser profile. Confirm A's item,
+  shopping entries, and preferences are absent. Add a distinctive item as B
+  and verify A cannot see it.
+- [ ] Sign out. Add one guest item and load samples. Sign in and confirm the
+  guest item remains local until you accept import. Import once, check that
+  samples were excluded, and retry to verify there is no duplicate. Sign out
+  and check that the original guest item remains available.
+- [ ] In a signed-out profile run the sample and upload a photo. Inspect the
+  box overlay on both images, raise the confidence threshold, correct one
+  suggestion, and save to inventory. Confirm the corrected provenance and
+  quantity. In DevTools confirm model and worker requests succeed, WASM has
+  `Content-Type: application/wasm`, and scanned photos stay on the device.
+- [ ] Enter a manufacturer expiration date and an opened date with a PAO
+  duration. Verify the tracker shows the earlier deadline, and test the
+  unknown-expiry case. Mark a shopping item purchased and reload to verify
+  persistence in the signed-in workspace.
+- [ ] Check navigation, focus, forms, responsive layouts, status and error
+  messages, and console output on desktop and a physical mobile device.
+
+### Automated checks
+
+```sh
+cd frontend
+npm ci
+npm test
+npx playwright install chromium
+npm run test:e2e
+npm run test:e2e:production
+npm run build
+cd ..
+python -m unittest discover -s tests
+```
+
+The standard Chromium suite uses fixtures for authentication and exercises the
+real model in the browser. The production suite builds `dist`, serves it with
+Vite Preview, checks the declared Vercel rewrite scope, and exercises actual
+static assets and inference. These checks run locally. Use the checklist above
+to verify Vercel serving, hosted email delivery, and authenticated Supabase
+CRUD and account isolation on the production origin.
