@@ -1,0 +1,1424 @@
+{
+  "scope": "Local Chromium WASM and Python ORT on two repository illustrations and four synthetic fixtures. Approved validation images, best.pt, reported production photos, and production hosting were unavailable.",
+  "baseline_sha256": "82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff",
+  "versions": {
+    "opencv": "5.1.0",
+    "onnxruntime": "1.32.0"
+  },
+  "chromium": "156.0.8078.79",
+  "thresholds": [
+    0.1,
+    0.15,
+    0.25,
+    0.5
+  ],
+  "cases": [
+    {
+      "file": "alpha.png",
+      "sha256": "1de914e584dd99f3f4ceb096a7c278eaedbdf8c65ba7349a2adf92041c65e8cc",
+      "python_transform": [
+        0.9984399375975039,
+        0,
+        107,
+        641,
+        427
+      ],
+      "browser_transform": {
+        "width": 641,
+        "height": 427,
+        "scale": 0.9984399375975039,
+        "resizedWidth": 640,
+        "resizedHeight": 426,
+        "left": 0,
+        "top": 107
+      },
+      "comparisons": {
+        "preprocessed": {
+          "shape": [
+            1,
+            3,
+            640,
+            640
+          ],
+          "max_abs": 0.5529412031173706,
+          "mean_abs": 0.12190937995910645,
+          "differing_elements": 478470,
+          "elements": 1228800
+        },
+        "python_ort_preprocessing_effect": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 639.4270629882812,
+            "mean_abs": 224.84255981445312,
+            "differing_elements": 4000,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 0.004677921533584595,
+            "mean_abs": 1.911774234031327e-05,
+            "differing_elements": 1000,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 832,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        },
+        "ort_runtimes_same_tensor": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 639.268798828125,
+            "mean_abs": 181.20974731445312,
+            "differing_elements": 3683,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 1.1920928955078125e-07,
+            "mean_abs": 2.6673077968553116e-08,
+            "differing_elements": 711,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 658,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        }
+      },
+      "thresholds": {
+        "0.10": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.15": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.25": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.50": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        }
+      }
+    },
+    {
+      "file": "collections.webp",
+      "sha256": "2da3dfabb55e705a03e6db75fe1f3353247f4c35de11ac5ad00f26afd264ac52",
+      "python_transform": [
+        0.4266666666666667,
+        0,
+        213,
+        1500,
+        500
+      ],
+      "browser_transform": {
+        "width": 1500,
+        "height": 500,
+        "scale": 0.4266666666666667,
+        "resizedWidth": 640,
+        "resizedHeight": 213,
+        "left": 0,
+        "top": 213
+      },
+      "comparisons": {
+        "preprocessed": {
+          "shape": [
+            1,
+            3,
+            640,
+            640
+          ],
+          "max_abs": 0.003921583294868469,
+          "mean_abs": 1.3084660395179526e-06,
+          "differing_elements": 410,
+          "elements": 1228800
+        },
+        "python_ort_preprocessing_effect": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 647.7117919921875,
+            "mean_abs": 148.93199157714844,
+            "differing_elements": 3906,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 0.0005073249340057373,
+            "mean_abs": 1.3071894500171766e-06,
+            "differing_elements": 501,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 573,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        },
+        "ort_runtimes_same_tensor": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 644.6433715820312,
+            "mean_abs": 148.3575439453125,
+            "differing_elements": 3332,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 4.172325134277344e-07,
+            "mean_abs": 2.5153159555202365e-08,
+            "differing_elements": 594,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 570,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        }
+      },
+      "thresholds": {
+        "0.10": {
+          "detections": {
+            "python_ort": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.4902801513672,
+                  208.56155395507812,
+                  479.51654052734375,
+                  456.05670166015625
+                ],
+                "score": 0.8417744636535645
+              },
+              {
+                "class_id": 5,
+                "class_name": "milk",
+                "xyxy_px": [
+                  1046.7073974609375,
+                  51.50667190551758,
+                  1227.2115478515625,
+                  445.90008544921875
+                ],
+                "score": 0.13626840710639954
+              },
+              {
+                "class_id": 10,
+                "class_name": "sunscreen",
+                "xyxy_px": [
+                  538.2144775390625,
+                  43.0577507019043,
+                  713.2704467773438,
+                  440.72955322265625
+                ],
+                "score": 0.11455094814300537
+              }
+            ],
+            "browser_wasm": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.49274516105652,
+                  208.56242179870605,
+                  479.5156002044677,
+                  456.06129169464106
+                ],
+                "score": 0.8417831063270569
+              },
+              {
+                "class_id": 5,
+                "class_name": "milk",
+                "xyxy_px": [
+                  1046.7094659805298,
+                  51.507568359375,
+                  1227.212905883789,
+                  445.9087371826171
+                ],
+                "score": 0.1359604299068451
+              },
+              {
+                "class_id": 10,
+                "class_name": "sunscreen",
+                "xyxy_px": [
+                  538.2076263427734,
+                  43.05882453918457,
+                  713.2754802703857,
+                  440.73500633239746
+                ],
+                "score": 0.11460345983505249
+              }
+            ],
+            "python_ort_on_browser_input": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.4927520751953,
+                  208.5624237060547,
+                  479.5155944824219,
+                  456.061279296875
+                ],
+                "score": 0.8417826890945435
+              },
+              {
+                "class_id": 5,
+                "class_name": "milk",
+                "xyxy_px": [
+                  1046.70947265625,
+                  51.507568359375,
+                  1227.212890625,
+                  445.9087219238281
+                ],
+                "score": 0.135960191488266
+              },
+              {
+                "class_id": 10,
+                "class_name": "sunscreen",
+                "xyxy_px": [
+                  538.2076416015625,
+                  43.05882263183594,
+                  713.2754516601562,
+                  440.7350769042969
+                ],
+                "score": 0.11460348963737488
+              }
+            ]
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [
+              {
+                "a_index": 0,
+                "b_index": 0,
+                "class_id": 1,
+                "iou": 0.9999671729078972,
+                "score_abs_difference": 8.64267349243164e-06,
+                "max_coordinate_abs_difference_px": 0.004590034484806438
+              },
+              {
+                "a_index": 1,
+                "b_index": 1,
+                "class_id": 5,
+                "iou": 0.9999568083678047,
+                "score_abs_difference": 0.00030797719955444336,
+                "max_coordinate_abs_difference_px": 0.008651733398323813
+              },
+              {
+                "a_index": 2,
+                "b_index": 2,
+                "class_id": 10,
+                "iou": 0.999915702435328,
+                "score_abs_difference": 5.251169204711914e-05,
+                "max_coordinate_abs_difference_px": 0.0068511962890625
+              }
+            ],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.15": {
+          "detections": {
+            "python_ort": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.4902801513672,
+                  208.56155395507812,
+                  479.51654052734375,
+                  456.05670166015625
+                ],
+                "score": 0.8417744636535645
+              }
+            ],
+            "browser_wasm": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.49274516105652,
+                  208.56242179870605,
+                  479.5156002044677,
+                  456.06129169464106
+                ],
+                "score": 0.8417831063270569
+              }
+            ],
+            "python_ort_on_browser_input": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.4927520751953,
+                  208.5624237060547,
+                  479.5155944824219,
+                  456.061279296875
+                ],
+                "score": 0.8417826890945435
+              }
+            ]
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [
+              {
+                "a_index": 0,
+                "b_index": 0,
+                "class_id": 1,
+                "iou": 0.9999671729078972,
+                "score_abs_difference": 8.64267349243164e-06,
+                "max_coordinate_abs_difference_px": 0.004590034484806438
+              }
+            ],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.25": {
+          "detections": {
+            "python_ort": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.4902801513672,
+                  208.56155395507812,
+                  479.51654052734375,
+                  456.05670166015625
+                ],
+                "score": 0.8417744636535645
+              }
+            ],
+            "browser_wasm": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.49274516105652,
+                  208.56242179870605,
+                  479.5156002044677,
+                  456.06129169464106
+                ],
+                "score": 0.8417831063270569
+              }
+            ],
+            "python_ort_on_browser_input": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.4927520751953,
+                  208.5624237060547,
+                  479.5155944824219,
+                  456.061279296875
+                ],
+                "score": 0.8417826890945435
+              }
+            ]
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [
+              {
+                "a_index": 0,
+                "b_index": 0,
+                "class_id": 1,
+                "iou": 0.9999671729078972,
+                "score_abs_difference": 8.64267349243164e-06,
+                "max_coordinate_abs_difference_px": 0.004590034484806438
+              }
+            ],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.50": {
+          "detections": {
+            "python_ort": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.4902801513672,
+                  208.56155395507812,
+                  479.51654052734375,
+                  456.05670166015625
+                ],
+                "score": 0.8417744636535645
+              }
+            ],
+            "browser_wasm": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.49274516105652,
+                  208.56242179870605,
+                  479.5156002044677,
+                  456.06129169464106
+                ],
+                "score": 0.8417831063270569
+              }
+            ],
+            "python_ort_on_browser_input": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  163.4927520751953,
+                  208.5624237060547,
+                  479.5155944824219,
+                  456.061279296875
+                ],
+                "score": 0.8417826890945435
+              }
+            ]
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [
+              {
+                "a_index": 0,
+                "b_index": 0,
+                "class_id": 1,
+                "iou": 0.9999671729078972,
+                "score_abs_difference": 8.64267349243164e-06,
+                "max_coordinate_abs_difference_px": 0.004590034484806438
+              }
+            ],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        }
+      }
+    },
+    {
+      "file": "exif-6.jpg",
+      "sha256": "293a3cd5a97f7f8e14705035af99c472daf88b8b9b2062d30e72929878c0a8c7",
+      "python_transform": [
+        0.8236808236808236,
+        107,
+        0,
+        517,
+        777
+      ],
+      "browser_transform": {
+        "width": 517,
+        "height": 777,
+        "scale": 0.8236808236808236,
+        "resizedWidth": 426,
+        "resizedHeight": 640,
+        "left": 107,
+        "top": 0
+      },
+      "comparisons": {
+        "preprocessed": {
+          "shape": [
+            1,
+            3,
+            640,
+            640
+          ],
+          "max_abs": 0.003921598196029663,
+          "mean_abs": 4.308364225380501e-07,
+          "differing_elements": 135,
+          "elements": 1228800
+        },
+        "python_ort_preprocessing_effect": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 625.1275634765625,
+            "mean_abs": 45.21031188964844,
+            "differing_elements": 3811,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 4.908442497253418e-05,
+            "mean_abs": 2.675652410744078e-07,
+            "differing_elements": 678,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 199,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        },
+        "ort_runtimes_same_tensor": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 624.8125,
+            "mean_abs": 33.67715835571289,
+            "differing_elements": 2648,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 3.5762786865234375e-07,
+            "mean_abs": 3.433227391269611e-08,
+            "differing_elements": 639,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 178,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        }
+      },
+      "thresholds": {
+        "0.10": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.15": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.25": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.50": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        }
+      }
+    },
+    {
+      "file": "kitchen.webp",
+      "sha256": "22c52f32a6852f8c2404a3bd25ad19fd0ac9c0421415612bef7a25dcdf3ee4e5",
+      "python_transform": [
+        0.5,
+        0,
+        80,
+        1280,
+        960
+      ],
+      "browser_transform": {
+        "width": 1280,
+        "height": 960,
+        "scale": 0.5,
+        "resizedWidth": 640,
+        "resizedHeight": 480,
+        "left": 0,
+        "top": 80
+      },
+      "comparisons": {
+        "preprocessed": {
+          "shape": [
+            1,
+            3,
+            640,
+            640
+          ],
+          "max_abs": 0.0,
+          "mean_abs": 0.0,
+          "differing_elements": 0,
+          "elements": 1228800
+        },
+        "python_ort_preprocessing_effect": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 0.0,
+            "mean_abs": 0.0,
+            "differing_elements": 0,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 0.0,
+            "mean_abs": 0.0,
+            "differing_elements": 0,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 0,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        },
+        "ort_runtimes_same_tensor": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 653.8512573242188,
+            "mean_abs": 159.0699005126953,
+            "differing_elements": 3536,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 3.5762786865234375e-07,
+            "mean_abs": 3.021955663484732e-08,
+            "differing_elements": 713,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 680,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        }
+      },
+      "thresholds": {
+        "0.10": {
+          "detections": {
+            "python_ort": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.5914306640625,
+                  442.34326171875,
+                  474.59234619140625,
+                  761.6014404296875
+                ],
+                "score": 0.8335424661636353
+              },
+              {
+                "class_id": 4,
+                "class_name": "lipstick",
+                "xyxy_px": [
+                  951.3095092773438,
+                  191.08847045898438,
+                  1149.1243896484375,
+                  709.5046997070312
+                ],
+                "score": 0.14044374227523804
+              }
+            ],
+            "browser_wasm": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.59149169921875,
+                  442.34326171875,
+                  474.5924377441406,
+                  761.6014404296875
+                ],
+                "score": 0.8335426449775696
+              },
+              {
+                "class_id": 4,
+                "class_name": "lipstick",
+                "xyxy_px": [
+                  951.3094482421875,
+                  191.08847045898438,
+                  1149.12451171875,
+                  709.5047607421875
+                ],
+                "score": 0.14044344425201416
+              }
+            ],
+            "python_ort_on_browser_input": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.5914306640625,
+                  442.34326171875,
+                  474.59234619140625,
+                  761.6014404296875
+                ],
+                "score": 0.8335424661636353
+              },
+              {
+                "class_id": 4,
+                "class_name": "lipstick",
+                "xyxy_px": [
+                  951.3095092773438,
+                  191.08847045898438,
+                  1149.1243896484375,
+                  709.5046997070312
+                ],
+                "score": 0.14044374227523804
+              }
+            ]
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [
+              {
+                "a_index": 0,
+                "b_index": 0,
+                "class_id": 1,
+                "iou": 0.9999996653781719,
+                "score_abs_difference": 1.7881393432617188e-07,
+                "max_coordinate_abs_difference_px": 9.1552734375e-05
+              },
+              {
+                "a_index": 1,
+                "b_index": 1,
+                "class_id": 4,
+                "iou": 0.9999989566265755,
+                "score_abs_difference": 2.980232238769531e-07,
+                "max_coordinate_abs_difference_px": 0.0001220703125
+              }
+            ],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.15": {
+          "detections": {
+            "python_ort": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.5914306640625,
+                  442.34326171875,
+                  474.59234619140625,
+                  761.6014404296875
+                ],
+                "score": 0.8335424661636353
+              }
+            ],
+            "browser_wasm": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.59149169921875,
+                  442.34326171875,
+                  474.5924377441406,
+                  761.6014404296875
+                ],
+                "score": 0.8335426449775696
+              }
+            ],
+            "python_ort_on_browser_input": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.5914306640625,
+                  442.34326171875,
+                  474.59234619140625,
+                  761.6014404296875
+                ],
+                "score": 0.8335424661636353
+              }
+            ]
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [
+              {
+                "a_index": 0,
+                "b_index": 0,
+                "class_id": 1,
+                "iou": 0.9999996653781719,
+                "score_abs_difference": 1.7881393432617188e-07,
+                "max_coordinate_abs_difference_px": 9.1552734375e-05
+              }
+            ],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.25": {
+          "detections": {
+            "python_ort": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.5914306640625,
+                  442.34326171875,
+                  474.59234619140625,
+                  761.6014404296875
+                ],
+                "score": 0.8335424661636353
+              }
+            ],
+            "browser_wasm": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.59149169921875,
+                  442.34326171875,
+                  474.5924377441406,
+                  761.6014404296875
+                ],
+                "score": 0.8335426449775696
+              }
+            ],
+            "python_ort_on_browser_input": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.5914306640625,
+                  442.34326171875,
+                  474.59234619140625,
+                  761.6014404296875
+                ],
+                "score": 0.8335424661636353
+              }
+            ]
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [
+              {
+                "a_index": 0,
+                "b_index": 0,
+                "class_id": 1,
+                "iou": 0.9999996653781719,
+                "score_abs_difference": 1.7881393432617188e-07,
+                "max_coordinate_abs_difference_px": 9.1552734375e-05
+              }
+            ],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.50": {
+          "detections": {
+            "python_ort": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.5914306640625,
+                  442.34326171875,
+                  474.59234619140625,
+                  761.6014404296875
+                ],
+                "score": 0.8335424661636353
+              }
+            ],
+            "browser_wasm": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.59149169921875,
+                  442.34326171875,
+                  474.5924377441406,
+                  761.6014404296875
+                ],
+                "score": 0.8335426449775696
+              }
+            ],
+            "python_ort_on_browser_input": [
+              {
+                "class_id": 1,
+                "class_name": "banana",
+                "xyxy_px": [
+                  18.5914306640625,
+                  442.34326171875,
+                  474.59234619140625,
+                  761.6014404296875
+                ],
+                "score": 0.8335424661636353
+              }
+            ]
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [
+              {
+                "a_index": 0,
+                "b_index": 0,
+                "class_id": 1,
+                "iou": 0.9999996653781719,
+                "score_abs_difference": 1.7881393432617188e-07,
+                "max_coordinate_abs_difference_px": 9.1552734375e-05
+              }
+            ],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        }
+      }
+    },
+    {
+      "file": "odd-gradient.png",
+      "sha256": "7572d8cfc35e20dd5504d64ae6d4d401accfb75442a69a98d8df2d1808e04b3e",
+      "python_transform": [
+        0.8236808236808236,
+        0,
+        107,
+        777,
+        517
+      ],
+      "browser_transform": {
+        "width": 777,
+        "height": 517,
+        "scale": 0.8236808236808236,
+        "resizedWidth": 640,
+        "resizedHeight": 426,
+        "left": 0,
+        "top": 107
+      },
+      "comparisons": {
+        "preprocessed": {
+          "shape": [
+            1,
+            3,
+            640,
+            640
+          ],
+          "max_abs": 0.003921598196029663,
+          "mean_abs": 4.16156080973451e-06,
+          "differing_elements": 1304,
+          "elements": 1228800
+        },
+        "python_ort_preprocessing_effect": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 627.7910766601562,
+            "mean_abs": 41.27287292480469,
+            "differing_elements": 3928,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 1.7583370208740234e-06,
+            "mean_abs": 6.446242650781642e-08,
+            "differing_elements": 734,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 218,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        },
+        "ort_runtimes_same_tensor": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 620.21240234375,
+            "mean_abs": 33.72417068481445,
+            "differing_elements": 2296,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 1.7881393432617188e-07,
+            "mean_abs": 3.194809039541724e-08,
+            "differing_elements": 643,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 182,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        }
+      },
+      "thresholds": {
+        "0.10": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.15": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.25": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.50": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        }
+      }
+    },
+    {
+      "file": "rgb-square.png",
+      "sha256": "bfd7f5a18786ccdccf5426a8d6487d72ca4501f165f6d3cb1988b98850445f69",
+      "python_transform": [
+        1.0,
+        0,
+        0,
+        640,
+        640
+      ],
+      "browser_transform": {
+        "width": 640,
+        "height": 640,
+        "scale": 1,
+        "resizedWidth": 640,
+        "resizedHeight": 640,
+        "left": 0,
+        "top": 0
+      },
+      "comparisons": {
+        "preprocessed": {
+          "shape": [
+            1,
+            3,
+            640,
+            640
+          ],
+          "max_abs": 0.0,
+          "mean_abs": 0.0,
+          "differing_elements": 0,
+          "elements": 1228800
+        },
+        "python_ort_preprocessing_effect": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 0.0,
+            "mean_abs": 0.0,
+            "differing_elements": 0,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 0.0,
+            "mean_abs": 0.0,
+            "differing_elements": 0,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 0,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        },
+        "ort_runtimes_same_tensor": {
+          "ranked_coordinates": {
+            "shape": [
+              1,
+              1000,
+              4
+            ],
+            "max_abs": 646.8685302734375,
+            "mean_abs": 87.72987365722656,
+            "differing_elements": 2931,
+            "elements": 4000
+          },
+          "ranked_scores": {
+            "shape": [
+              1,
+              1000
+            ],
+            "max_abs": 1.4901161193847656e-07,
+            "mean_abs": 2.9176472793324137e-08,
+            "differing_elements": 611,
+            "elements": 1000
+          },
+          "ranked_class_id_mismatches": 298,
+          "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+        }
+      },
+      "thresholds": {
+        "0.10": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.15": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.25": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        },
+        "0.50": {
+          "detections": {
+            "python_ort": [],
+            "browser_wasm": [],
+            "python_ort_on_browser_input": []
+          },
+          "clipped_degenerate_exclusions": {
+            "python_ort": 0,
+            "browser_wasm": 0,
+            "python_ort_on_browser_input": 0
+          },
+          "matches_python_ort_vs_browser": {
+            "matches": [],
+            "unmatched_a": [],
+            "unmatched_b": []
+          }
+        }
+      }
+    }
+  ]
+}

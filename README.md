@@ -566,3 +566,14 @@ Vite Preview, checks the declared Vercel rewrite scope, and exercises actual
 static assets and inference. These checks run locally. Use the checklist above
 to verify Vercel serving, hosted email delivery, and authenticated Supabase
 CRUD and account isolation on the production origin.
+
+## Phase 8A YOLO26n diagnostics
+
+Use [the model diagnostics notebook](notebooks/05_model_diagnostics.ipynb) to
+audit the unchanged baseline V1 with the approved dataset and saved
+`baseline-20261210T050311Z` experiment from Drive. It compares CPU PyTorch,
+Python ORT, and Chromium WASM at four confidence thresholds and keeps external
+photos separate from approved validation images. The
+[Phase 8A audit and Colab instructions](reports/phase8a/README.md) document the
+measured fixture results, open parity and data-quality checks, and improvement
+plan. No training or model replacement is involved.
