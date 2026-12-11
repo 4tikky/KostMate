@@ -622,3 +622,9 @@ limited to development. Export separate role selections for the local editor.
 For the existing shortlist, use the finalization workflow. C1b keeps the Pinterest photos in a separate experimental workspace, and the coverage preflight reports gaps in eligible data.
 B6 checks the annotated exports against V1 and current intake.
 [Finalize existing development intake](docs/phase8b/external_acquisition.md#finalize-the-existing-development-intake)
+
+### V2 experiment on the V1 benchmark
+
+Audit and reuse the eligible V1 validation and test groups with notebook 07.
+Compare frozen V1, fine-tuned YOLO26n and YOLO26s on the same historical subset.
+[Benchmark audit and Colab instructions](docs/phase8b/v1_benchmark_experiment.md)

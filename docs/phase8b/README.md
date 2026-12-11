@@ -115,6 +115,9 @@ in leakage checks. Do not reuse the annotation license as the image license.
 
 ## Grouping, holdout and outputs
 
+The [separate historical V1 benchmark](v1_benchmark_experiment.md) uses notebook
+07. The independent external protocol below continues in notebook 06.
+
 - V2 uses the verified approved dataset as read-only input. Eligible V1 train
   rows can be copied. V1 val/test rows remain reserved and outside V2 learning
   and its final independent test. Unverified V1 lineage does not enter validation.

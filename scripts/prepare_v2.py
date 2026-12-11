@@ -313,6 +313,8 @@ def load_baseline(approved, rights, review_path, spec):
                   else "original" if row["evaluation_lineage"] == "verified_original" else "unverified")
         boxes = checked_boxes(label)
         rows.append(dict(id="v1-" + Path(row["file"]).stem, role=role, split=role, source=row["dataset"],
+                         v1_split=row["split"], v1_file=row["file"], source_split=row["source_split"],
+                         v1_lineage=row["evaluation_lineage"],
                          dataset=row["dataset"], image="v1/" + row["source_image"], label="v1/" + label.name,
                          path=image, label_path=label, sha256=exact, label_sha256=row["label_sha256"],
                          baseline_group=row["group"], lineage=status, capture_session="", original_id="", product_groups="",

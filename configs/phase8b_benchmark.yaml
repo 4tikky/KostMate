@@ -1,0 +1,4 @@
+mode: v1_benchmark_comparison
+expected_pinterest_hashes: 27
+# V1 evaluation rights and bytes must pass independently of this opt-in.
+allow_historical_unverified_lineage: false

@@ -18,6 +18,8 @@ from scripts.prepare_v2 import (CLASSES, CONFIG, LICENSES, MANIFEST, PUBLIC_EXCL
 from scripts.v2_acquisition import coco_drafts
 from scripts.public_workflow import register_external_rights, stage_custom, stage_custom_bundles
 from scripts.rights_quarantine import PINTEREST_QUARANTINE
+from scripts.v2_benchmark import MODE, build_benchmark, verify_benchmark
+from scripts.v2_benchmark_runs import development_runtime, evaluation_runtime, freeze_selection, validation_evidence
 
 
 class Phase8BTest(unittest.TestCase):
@@ -70,15 +72,15 @@ class Phase8BTest(unittest.TestCase):
     def save(self):
         write_csv(self.manifest, MANIFEST, self.roles)
 
-    def make_baseline(self):
+    def make_baseline(self, *, full_coverage=False):
         records, counts = [], {}
         for i, split in enumerate(("train", "val", "test")):
             name = f"baseline-{split}.png"
             image = self.v1 / f"images/{split}/{name}"
             label = self.v1 / f"labels/{split}/baseline-{split}.txt"
-            label.parent.mkdir(parents=True)
+            label.parent.mkdir(parents=True, exist_ok=True)
             self.picture(image, i + 101)
-            boxes = len(CLASSES) if split == "train" else 1
+            boxes = len(CLASSES) if split == "train" or full_coverage else 1
             label.write_text("".join(f"{cls} .5 .5 .3 .3\n" for cls in range(boxes)))
             records.append(dict(file=name, dataset="baseline", source_split=split, source_image=name,
                                 group=split, split=split, augmented=False, sha256=digest(image),
@@ -115,6 +117,101 @@ class Phase8BTest(unittest.TestCase):
         self.assertEqual(report["all_current_eligible_intake"]["images"]["test"], 1)
         self.assertEqual(report["status"], "coverage_only_test_seal_not_checked")
         self.assertFalse(self.lock.exists())
+
+    def benchmark(self, name, *, allow_historical=True):
+        quarantine = self.staging / PINTEREST_QUARANTINE
+        if not quarantine.exists():
+            write_json(quarantine, [dict(candidate_id="drive:" + "1" * 20, sha256="1" * 64,
+                                         discovery_platform="Pinterest", usage_rights="unverified")])
+        output = self.base / name
+        policy = dict(mode=MODE, expected_pinterest_hashes=1, allow_historical_unverified_lineage=allow_historical)
+        return build_benchmark(self.v1, self.staging, output, policy=policy, config=self.config,
+                               baseline_spec=self.spec), output
+
+    def test_historical_benchmark_keeps_v1_splits_and_protects_train(self):
+        with self.assertRaisesRegex(ValueError, "Register all Pinterest"):
+            build_benchmark(self.v1, self.staging, self.base / "missing-quarantine", config=self.config,
+                            baseline_spec=self.spec)
+        row = self.add("public-copy", 102, "train", source="public", annotation_review="public_batch:fixture")
+        label = self.staging / row["label"]
+        label.write_text("0 .5 .5 .3 .3\n")
+        proof = [dict(id=row["id"], source=row["source"], annotation_review=row["annotation_review"],
+                      image_sha256=digest(self.staging / row["image"]), label_sha256=digest(label))]
+        reference = f"public_review/admission-{hashlib.sha256(deterministic_json(proof)).hexdigest()}.json"
+        (self.staging / "public_review").mkdir()
+        write_json(self.staging / reference, proof)
+        row["rights_ref"] = reference + "#" + row["id"]
+        self.save()
+        # The benchmark must not open separately staged independent test files.
+        (self.staging / "holdout.png").unlink()
+        strict, strict_path = self.benchmark("strict", allow_historical=False)
+        self.assertFalse(strict["ready"])
+        self.assertIn("benchmark_lineage_unverified", (strict_path / "reports/v1_benchmark_audit.csv").read_text())
+        receipt, out = self.benchmark("historical")
+        self.assertEqual(receipt, verify_benchmark(out, receipt["sha256"], include_test=True))
+        summary = json.loads((out / "reports/summary.json").read_text())
+        self.assertEqual(summary["images"], {"train": 1, "val": 1, "test": 1})
+        self.assertEqual(summary["evaluation_lineage"]["val"], {"unverified": 1})
+        self.assertEqual(len(table(out / "reports/class_coverage.csv", ("split", "class", "images", "boxes", "groups"))), 36)
+        self.assertIn("overlaps_protected_v1_benchmark_group", (out / "reports/exclusions.csv").read_text())
+        self.assertFalse((out / "development/images/test").exists())
+        self.assertNotIn("test", read_yaml(out / "development/data.yaml"))
+        self.assertEqual(approval_digest(self.v1), self.spec["sha256"])
+        self.assertFalse(self.lock.exists())
+
+    def test_benchmark_excludes_unknown_rights_and_cross_benchmark_groups(self):
+        validation = self.v1 / "images/val/baseline-val.png"
+        test_image = self.v1 / "images/test/baseline-test.png"
+        with Image.open(validation) as image:
+            image.transpose(Image.Transpose.FLIP_LEFT_RIGHT).save(test_image)
+        manifest = self.v1 / "dataset_manifest.csv"
+        records = table(manifest, V1_FIELDS)
+        next(row for row in records if row["split"] == "test")["sha256"] = digest(test_image)
+        write_csv(manifest, V1_FIELDS, records)
+        self.spec["sha256"] = approval_digest(self.v1)
+        write_json(self.v1 / "approval.json", {"approved_digest": self.spec["sha256"]})
+        rights = [row for row in table(self.rights, LICENSES) if row["source"] != "baseline"]
+        write_csv(self.rights, LICENSES, rights)
+        _, out = self.benchmark("cross-group")
+        audit = (out / "reports/v1_benchmark_audit.csv").read_text()
+        self.assertEqual(audit.count("protected_group_spans_v1_validation_and_test"), 2)
+        self.assertEqual(audit.count("baseline_source_rights_unverified"), 2)
+
+    def test_benchmark_test_runtime_requires_frozen_validation_selection(self):
+        self.make_baseline(full_coverage=True)
+        targets = self.config["collection_targets"]
+        targets.update(validation_groups_per_class=1, test_groups_per_class=1, independent_test=1)
+        receipt, out = self.benchmark("ready")
+        self.assertTrue(receipt["ready"])
+        sha = receipt["sha256"]
+        test_image = next((out / "benchmark_holdout/images/test").glob("*.png"))
+        original = test_image.read_bytes()
+        test_image.unlink()
+        develop, coverage = development_runtime(out, self.base / "develop-runtime", sha)
+        self.assertNotIn("test", read_yaml(develop))
+        self.assertEqual(set(coverage), {"train", "val"})
+        test_image.write_bytes(original)
+        checkpoints, evidence = {}, {}
+        for name, score in (("v1_baseline", .9), ("v2n_finetuned", .7), ("v2s_comparison", .7)):
+            checkpoints[name] = self.base / f"{name}.pt"
+            checkpoints[name].write_bytes(name.encode())
+            evidence[name] = self.base / f"{name}.json"
+            with self.assertRaisesRegex(ValueError, "benchmark validation"):
+                validation_evidence(evidence[name], checkpoints[name], sha, {"split": "test", "map50_95": score})
+            validation_evidence(evidence[name], checkpoints[name], sha, {"split": "val", "map50_95": score})
+        selection = self.base / "selection.json"
+        selected = freeze_selection(selection, sha, checkpoints, evidence)
+        self.assertEqual(selected["selected_v2"], "v2n_finetuned")
+        with self.assertRaisesRegex(ValueError, "separately recorded"):
+            evaluation_runtime(out, self.base / "rejected-runtime", sha, selection=selection,
+                               selection_sha256="wrong-sha", checkpoints=checkpoints)
+        runtime, _ = evaluation_runtime(out, self.base / "test-runtime", sha, selection=selection,
+                                         selection_sha256=selected["sha256"], checkpoints=checkpoints)
+        self.assertEqual(read_yaml(runtime)["test"], "images/test")
+        checkpoints["v2s_comparison"].write_bytes(b"changed after freeze")
+        with self.assertRaisesRegex(ValueError, "changed after selection"):
+            evaluation_runtime(out, self.base / "modified-runtime", sha, selection=selection,
+                               selection_sha256=selected["sha256"], checkpoints=checkpoints)
 
     def test_quarantined_bytes_block_train_and_test_aliases(self):
         path = self.staging / PINTEREST_QUARANTINE
