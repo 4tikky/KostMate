@@ -1,0 +1,76 @@
+# Metadata checked 2026-12-11. Entries are proposals. Notebook B2 requires explicit opt-in.
+sources:
+  - id: rf_milk_v1
+    provider: roboflow
+    project: mateo-ojeda/milk-zum2p
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {Milk: milk}
+    limit: 60
+  - id: rf_egg_v1
+    provider: roboflow
+    project: chicken-farm/egg-7e5hx
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {Egg: egg}
+    limit: 60
+  - id: rf_lipstick_v1
+    provider: roboflow
+    project: passcheckers/lipstick-vanyi
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {lipstick: lipstick}
+    limit: 60
+  - id: rf_toothbrush_v1
+    provider: roboflow
+    project: practicas-preprofesionales/toothbrush-wovr9
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {Toothbrush: toothbrush}
+    limit: 60
+  - id: rf_packaging_v1
+    provider: roboflow
+    project: agentsk47/indian-grocery-object-detection-mfsnx
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {Tresemme_Hairfall_Defense_shampoo: shampoo, Nivea_Soft_Moisturising_cream: moisturizer}
+    limit: 50
+  - id: rf_rice_v1
+    provider: roboflow
+    project: projectwachi/rice-youlh
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {Rice: rice}
+    limit: 30
+  - id: coco_val2017
+    provider: coco
+    limit: 75
+    consider: [apple, toothbrush]
+    license_ids: []  # Add the image license IDs that you have reviewed.
+  - id: open_images_validation
+    provider: open_images
+    limit: 90
+    consider: [apple, milk, egg, lipstick, toothbrush, bread]
+    license_urls: []  # Add the individual image license URLs that you have reviewed.
+  - id: rf_sunscreen_v1
+    provider: roboflow
+    project: myproject-ygzyy/sunscreen-inubv
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {sunscreen: sunscreen}
+    limit: 50
+  - id: rf_bread_v3
+    provider: roboflow
+    project: ipcv-assignment/bread-e3jws
+    version: 3
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {Maltese-Bread: bread, Baguette: bread, Ciabatta: bread}
+    limit: 30

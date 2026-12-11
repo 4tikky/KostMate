@@ -38,3 +38,6 @@ When a release cannot be inspected, keep its class counts and rights pending.
 Track downloaded versus accepted counts per signed-off license and class in
 the private release folder. An accessible download URL does not establish
 reuse permission.
+
+For the current verified Universe versions, source counts and the automated
+approval workflow, see the [Phase 8B.1 acquisition inventory](public_acquisition.md).

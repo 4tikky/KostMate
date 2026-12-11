@@ -590,3 +590,12 @@ The builder keeps earlier diagnostic images and V1 evaluation images out
 of training, reports coverage, and exports development and held-out data
 separately. The [experiment design](configs/phase8b_experiments.yaml) is
 for review before training.
+
+### Phase 8B.1 automated public acquisition
+
+The [Phase 8B.1 guide](docs/phase8b/public_acquisition.md) lists verified Universe
+releases and the COCO and Open Images adapters. Use stages B1–B4 in
+[the V2 Colab notebook](notebooks/06_dataset_improvement_v2.ipynb) to acquire
+reviewed releases, generate drafts, review source/class contact sheets, and
+stage custom test and diagnostic images. Sampled public batches enter training
+only. Stage D still seals the independent evaluation set before any V2 build.

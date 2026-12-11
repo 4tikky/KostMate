@@ -109,8 +109,25 @@ def box_scene(boxes):
     return "mixed_category" if len({CATEGORIES[NAMES[box[0]]] for box in boxes}) > 1 else "same_category"
 
 
+def verify_public_admission(root, row, receipts):
+    reference, _, record_id = row["rights_ref"].partition("#")
+    token = re.fullmatch(r"public_review/admission-([0-9a-f]{64})\.json", reference)
+    if row["role"] != "train" or not token or record_id != row["id"]:
+        raise ValueError(f"Sampled public admission must retain its receipt and use train only: {row['id']}")
+    if reference not in receipts:
+        contents = json.loads(inside(root, reference).read_text(encoding="utf-8"))
+        if hashlib.sha256(deterministic_json(contents)).hexdigest() != token[1]:
+            raise ValueError("Public acceptance receipt changed.")
+        receipts[reference] = indexed(contents, "id")
+    proof = receipts[reference].get(record_id) or {}
+    if (proof.get("source") != row["source"] or proof.get("annotation_review") != row["annotation_review"]
+            or proof.get("image_sha256") != row["sha256"] or proof.get("label_sha256") != row["label_sha256"]):
+        raise ValueError(f"Public image or labels changed since review: {row['id']}")
+
+
 def load_new(root, manifest_path, rights, only_test=False):
     records = []
+    receipts = {}
     manifest = indexed(table(manifest_path, MANIFEST), "id")
     for row in sorted(manifest.values(), key=lambda item: item["id"]):
         role = row["role"]
@@ -144,6 +161,8 @@ def load_new(root, manifest_path, rights, only_test=False):
         row.update(path=image, label_path=label, boxes=boxes, sha256=exact, dhash=dhash, mirror=mirror, size=size,
                    label_sha256=digest(label) if label else "", dataset=row["source"],
                    split=role, baseline_group="", excluded="")
+        if row["annotation_review"].startswith("public_batch:"):
+            verify_public_admission(root, row, receipts)
         records.append(row)
     return records
 
@@ -429,6 +448,7 @@ def report(folder, rows, kept, config):
 
 def development_digest(folder):
     dataset = [digest(folder / name) for name in ("data.yaml", "dataset_manifest.csv", "licenses.csv")]
+    dataset.extend(f"{p.name}:{digest(p)}" for p in sorted((folder / "public_review").glob("admission-*.json")))
     return hashlib.sha256("|".join(dataset).encode("utf-8")).hexdigest()
 
 
@@ -472,6 +492,12 @@ def build(approved, root, manifest_path, rights_path, lock_path, expected_lock, 
         test_rows = [row for row in kept if row["split"] == "test"]
         materialize(training, develop_rows)
         materialize(evaluation, test_rows)
+        public_receipts = {row["rights_ref"].partition("#")[0] for row in develop_rows
+                           if row["annotation_review"].startswith("public_batch:")}
+        for reference in sorted(public_receipts):
+            target = training / reference
+            target.parent.mkdir(exist_ok=True)
+            shutil.copyfile(inside(root, reference), target)
         write_csv(training / "licenses.csv", LICENSES, [rights[source] for source in sorted({row["source"] for row in develop_rows})])
         manifest = {"train": "images/train", "val": "images/val", "names": dict(enumerate(CLASSES))}
         (training / "images/val").mkdir(exist_ok=True)
