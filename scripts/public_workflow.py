@@ -8,7 +8,7 @@ from pathlib import Path
 from scripts.clean_annotations import split_pairs
 from scripts.prepare_dataset import digest
 from scripts.prepare_v2 import LICENSES, MANIFEST, box_scene, checked_boxes, image_info, rights_register, table
-from scripts.public_review import (acquire_draft, candidate_boxes, ensure_source_mutable, keyed, match_source_mapping,
+from scripts.public_review import (acquire_draft, candidate_boxes, draft_directory, ensure_source_mutable, keyed, match_source_mapping,
                                    merge, write_table)
 from scripts.model_training import write_json
 from scripts.roboflow_normalization import extract_roboflow
@@ -27,6 +27,14 @@ def acquire_public(work, source, key=None):
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", tag):
         raise ValueError("Source IDs must use lower-case ASCII, digits, underscores or hyphens.")
     ensure_source_mutable(work, tag)
+    deteksi_policy = source.get("mapping_policy") == "deteksi_export_products"
+    label_brands = None
+    if deteksi_policy:
+        if (tag != "rf_sunscreen_deteksi_v3" or source["provider"] != "roboflow"
+                or source.get("project") != "deteksiskincare/skincare-detection" or source.get("version") != 3):
+            raise ValueError("The Deteksi product catalog is limited to the pinned v3 source.")
+        if (draft_directory(work, tag) / "records.json").is_file():
+            raise ValueError("Use the B2c cached retry to preserve and revise the existing Deteksi draft.")
     cache = work / "public_cache" / tag
     provider = source["provider"]
     if provider == "roboflow":
@@ -58,7 +66,14 @@ def acquire_public(work, source, key=None):
         metadata["evidence"]["export_class_names"] = list(names.values())
         metadata["evidence"]["configured_mapping"] = source["mapping"]
         candidates = roboflow_candidates(dataset)
-        mapping = match_source_mapping(source["mapping"], names.values())
+        if deteksi_policy:
+            from scripts.sunscreen_mapping import propose_sunscreens
+
+            proposed = propose_sunscreens(names)
+            mapping = {row["exported_label"]: row["target"] for row in proposed if row["target"]}
+            label_brands = {row["exported_label"]: row["brand"].casefold() for row in proposed if row["target"]}
+        else:
+            mapping = match_source_mapping(source["mapping"], names.values())
         if not mapping:
             raise ValueError(f"None of the reviewed labels are present in export data.yaml: {list(names.values())}")
     elif provider == "coco":
@@ -96,15 +111,15 @@ def acquire_public(work, source, key=None):
     return len(acquire_draft(work, tag, {"provider": provider, **metadata}, candidates,
                              mapping, limit=source.get("limit", 60), consider=source.get("consider"),
                              max_per_session=source.get("max_per_session"),
-                             balance_source_labels=source.get("balance_source_labels", False)))
+                             balance_source_labels=source.get("balance_source_labels", False), label_brands=label_brands))
 
 
 RETRY_IDS = ("rf_serum_glowface_v3", "rf_sunscreen_honasa_v2", "rf_rice_bags_v4")
 
 
 def cached_draft_source_ids(work, tags):
-    return [tag for tag in tags if (work / "public_drafts" / tag / "source.json").is_file()
-            and (work / "public_drafts" / tag / "records.json").is_file()]
+    return [tag for tag in tags if (draft_directory(work, tag) / "source.json").is_file()
+            and (draft_directory(work, tag) / "records.json").is_file()]
 
 
 def retry_public_sources(work, catalog, expansion_ids, key=None, retry_ids=RETRY_IDS):
@@ -142,7 +157,7 @@ def diagnose_roboflow_screening(work, source):
                             balance_source_labels=source.get("balance_source_labels", False), screening_dir=output)
     path = output / "screening.json"
     result = json.loads(path.read_text())
-    historical = work / "public_drafts" / tag / "records.json"
+    historical = draft_directory(work, tag) / "records.json"
     if historical.is_file():
         ids = {item["original_source_id"] for item in json.loads(historical.read_text())}
         replay = {item["original_source_id"] for item in records}

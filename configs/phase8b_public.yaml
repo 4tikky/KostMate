@@ -138,6 +138,7 @@ sources:
     provider: roboflow
     project: deteksiskincare/skincare-detection
     version: 3
+    mapping_policy: deteksi_export_products  # The mapping below is the historical B2b baseline.
     expected_license: CC BY 4.0
     license_url: https://creativecommons.org/licenses/by/4.0/
     mapping:

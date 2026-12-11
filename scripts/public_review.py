@@ -79,7 +79,7 @@ def candidate_boxes(item, mapping, per_image, consider):
 
 
 def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, consider=None, max_per_session=None,
-                  balance_source_labels=False, screening_dir=None):
+                  balance_source_labels=False, screening_dir=None, revision=None, label_brands=None):
     """Keep source bytes intact, and write draft records and box labels for review."""
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", tag) or limit < 1:
         raise ValueError("Invalid source ID or image quota.")
@@ -92,6 +92,10 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
     if not dry_run:
         ensure_source_mutable(work, tag)
     staged = work / "public_drafts" / tag
+    if revision is not None:
+        if not re.fullmatch(r"[a-f0-9]{64}", revision):
+            raise ValueError("Invalid public draft revision.")
+        staged = staged / "revisions" / revision
     stage_images, stage_labels = staged / "images", staged / "labels"
     if not dry_run:
         for path in (stage_images, stage_labels):
@@ -156,7 +160,8 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
         })
 
     # Spend the image budget across requested classes, including fewer common banana scenes.
-    counts, labels, sessions = Counter(), Counter(), Counter()
+    counts, labels, sessions, brands = Counter(), Counter(), Counter(), Counter()
+    label_brands = label_brands or {}
     chosen_originals, staged_rows, grouping = set(), [], []
     selected_before_dedup, by_group = 0, {}
     remaining = sorted(eligible, key=lambda row: (len(row[2]) < 2,
@@ -166,6 +171,7 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
             candidate, _, classes = row
             products = {name for name, *_ in candidate["boxes"] if name in mapping}
             return (min((counts[name], PRIORITY.index(name)) for name in classes),
+                    min((brands[label_brands[product]] for product in products if product in label_brands), default=0),
                     min((labels[product] for product in products), default=0) if balance_source_labels else 0)
         best_index = min(range(len(remaining)), key=lambda i: priority(remaining[i]))
         item, boxes, classes = remaining.pop(best_index)
@@ -227,6 +233,7 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
         chosen_originals.add(item["original"])
         counts.update(classes)
         labels.update(products)
+        brands.update({label_brands[name] for name in products if name in label_brands})
         sessions[item["session"]] += 1
     selected_before_dedup = len(staged_rows)
     if not staged_rows:
@@ -287,12 +294,38 @@ def sheet(work, selected, output):
     canvas.save(output, quality=88)
 
 
+def draft_directory(work, tag, *, initial=False):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", tag):
+        raise ValueError("Invalid source ID in draft selection.")
+    base = work / "public_drafts" / tag
+    pointer = base / "active_revision.json"
+    if initial or not pointer.is_file():
+        return base
+    revision = json.loads(pointer.read_text())["revision"]
+    if not re.fullmatch(r"[a-f0-9]{64}", revision):
+        raise ValueError(f"Invalid active draft revision for {tag}.")
+    return base / "revisions" / revision
+
+
+def read_draft(folder):
+    return json.loads((folder / "source.json").read_text()), json.loads((folder / "records.json").read_text())
+
+
 def source_records(work, tags):
     for tag in tags:
-        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", tag):
-            raise ValueError("Invalid source ID in draft selection.")
-        base = work / "public_drafts" / tag
-        yield tag, json.loads((base / "source.json").read_text()), json.loads((base / "records.json").read_text())
+        yield tag, *read_draft(draft_directory(work, tag))
+
+
+def draft_rights_digest(work, tag, meta, records):
+    base = draft_directory(work, tag, initial=True)
+    if draft_directory(work, tag) != base:
+        original_meta, original_records = read_draft(base)
+        # A mapping-only revision of the same source-level grant keeps the
+        # original rights fingerprint. Sample/label fingerprints still change.
+        if meta == original_meta and meta["per_image"] == "no":
+            records = original_records
+    return hash_json([meta, [(item["row"]["id"], item["rights"]) for item in records]])
+
 
 
 def batches(work, tags, sample_size=9):
@@ -310,7 +343,7 @@ def batches(work, tags, sample_size=9):
     # Retain other sources' strata. Report cross-source connections separately, since
     # contact sheets and their review fingerprint use within-source independent groups.
     known = requested | {row["source"] for row in prior.values()}
-    available = [tag for tag in sorted(known) if (work / "public_drafts" / tag / "records.json").is_file()]
+    available = [tag for tag in sorted(known) if (draft_directory(work, tag) / "records.json").is_file()]
     for tag, _, records in source_records(work, available):
         for item in records:
             shared.append({**item["row"], "dataset": tag, "split": "train", "baseline_group": item["group"],
@@ -329,7 +362,7 @@ def batches(work, tags, sample_size=9):
     scope = set(active)
     for tag, (meta, records) in active.items():
         # Include the per-image rights metadata in the version that a reviewer accepts.
-        rights_digest = hash_json([meta, [(item["row"]["id"], item["rights"]) for item in records]])
+        rights_digest = draft_rights_digest(work, tag, meta, records)
         rows = {key: meta[key] for key in ("owner", "version", "license", "license_url", "attribution", "per_image")}
         rights = dict(source=tag, metadata_sha256=rights_digest, decision="pending", scope="",
                       reviewed_by="", reviewed_on="", evidence="", **rows)

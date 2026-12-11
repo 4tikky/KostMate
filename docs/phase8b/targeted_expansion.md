@@ -146,3 +146,49 @@ equality results and cause of the low yield still need the Colab replay.
    reopens a prior batch, review the affected stratum listed in
    `review_changes.csv`. Existing admissions and unrelated decisions are
    preserved. Proceed to **B4** only to append cleared training rows.
+
+## Deteksi v3 mapping-only retry
+
+The owner reported that B2b inspected 89 images and 50 exported labels, and
+that 87 rows had no mapped boxes. Only the old Skintific sunscreen mist
+label matched, yielding two drafts with no reported annotation or decode
+failures. The screening JSON and cached images remain in the private Drive
+intake. The local regression fixtures exercise the revised policy. They
+cannot establish the actual Deteksi candidate count after retry.
+
+Open the [updated notebook](../../notebooks/06_dataset_improvement_v2.ipynb),
+run **A** with the same Drive intake, then run **B2c** once. It reuses
+`public_cache/rf_sunscreen_deteksi_v3/export.zip` and checks its SHA-256
+against the original source record. It compares every exact label and class ID
+in `public_review/screening_diagnostics/rf_sunscreen_deteksi_v3/screening.json`
+against the cached `data.yaml`. No Roboflow download is needed. If the report
+is stale or missing, rerun **B2b** on that intake first.
+
+The [Deteksi-only reference catalog](../../configs/deteksi_sunscreen_products.csv)
+recognizes full product names even when export punctuation or casing differs.
+It includes identifiable sunscreen gels, creams, sticks, sprays, mists,
+UV-protection milk and sunscreen serums. As examples, the verified product label
+Wardah UV Shield Active Protection Serum SPF 50 remains sunscreen, and Skin
+Aqua UV Moisture Milk maps to sunscreen. Neither product is inferred from the
+word “serum” or “milk” alone. SPF loose powder is excluded. Truncated,
+unmatched or ambiguous product labels remain pending. To confirm one in
+**B2c**, set `confirmed_sunscreen_labels` with its exact exported label, brand
+and packaging or manufacturer evidence. The cap is 35, with priority for
+less-represented brands and products and the existing three-per-session cap.
+
+- `public_review/deteksi_mapping_retry/proposed_mapping.csv` lists every
+  exported class ID and exact label, its catalog match, brand, target and
+  mapping, exclusion or pending decision.
+- `public_review/deteksi_mapping_retry/retry_summary.json` records effective
+  mappings, the two original drafts as a reference count, the revised count,
+  candidates by brand, excluded and pending labels, and affected review
+  fingerprints.
+- `public_drafts/rf_sunscreen_deteksi_v3/revisions/<revision>/` contains the
+  revised draft and its screening report. The original draft and raw ZIP are
+  left in place.
+
+After the retry, **B3** can review the active Deteksi draft alongside the
+already successful sources. Re-review the affected fingerprints listed in
+the summary. The release-level rights decision is preserved because the
+archive and source-level grant are unchanged. The retry does not write
+accepted intake rows or rerun the other acquisitions.
