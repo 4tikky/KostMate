@@ -32,21 +32,41 @@ old run. Revised acquisition counts and class coverage need a new Colab run.
 7. In **B6**, register the external per-image rights policy once using `external_policy_reviewer` and `external_policy_reviewed_on`. Use `custom_roles = ["train", "val"]` for development or `["test"]` for the custodian. Leave `admit_custom = False` for the first run. Inspect the group coverage and leakage report before enabling admission. The preflight checks approved V1, existing intake and the external exports, including conflicts with fixed roles, declared groups and the protected visual reference sets. A separately packaged test run is checked against the now-admitted development data. Conflicts stop admission without replacing existing rows.
 8. The custodian runs **D** to seal the reviewed test and retains its SHA-256 separately. **E** requires that same digest and rechecks leakage before building, and **F** backs up development and locked evaluation separately. Keep the existing 60-image independent test target and the per-class group checks. Keep an existing seal on disk and follow the versioned holdout process if a new test version is needed.
 
-## C1b · Import the 29 photos already in Drive
+## Finalize the existing development intake
 
-The reported shortlist has 32 training and five validation candidates. Adding
-29 Drive files gives 66 provisional candidates before duplicate and rights
-checks. Filename hints cover `telur` → `egg`, `lipstik` → `lipstick`, `susu` →
-`milk`, `beras` → `rice`, and the existing `moisturizer`, `serum`, `shampoo`
-and `sunscreen` names. A numbered suffix such as `(1)` has no effect on the
-hint. Draw and review the actual objects in the editor.
+The latest Colab run reported 29 files scanned, 27 imported, and no duplicate
+exclusions. `susu (1).jpg` and `telur (3).jpg` failed image validation. The 27
+imported photos were found on Pinterest and their usage rights are unverified.
+The previous shortlist reported 32 train and five validation picks from verified
+sources. The 27 Pinterest copies are outside that eligible shortlist.
 
-1. In Drive, add a shortcut to the [shared image folder](https://drive.google.com/drive/folders/14IVAYA05jMRoJK0rZNI_BrxyGYpP-swc) under `MyDrive/KostMate` and name it `external_manual_29`. Set `drive_photo_folder` to the mounted folder path if you placed it elsewhere. Ensure the image files are directly inside that folder.
-2. In Colab run **A**, **C**, then **C1b**. Set `run_drive_import = True` and keep `verify_publisher_pages = False` for the first run. Set `development_run_name` to the same pool used for the 32/5 shortlist. If you used multiple catalog pools, add the other run directory paths to `additional_candidate_pools`. C1b needs no C1 search or CLIP run.
-3. Review the numbered contact sheets and `import_report.csv` in `phase8b/external_acquisition/<run>/drive_imports/`. C1b stores byte-identical originals, computes SHA-256, and checks exact and near matches against V1, public intake, diagnostics, cached catalog candidates, and the other imported photos. `overlaps.csv` records matches and `invalid_files.csv` records image validation failures. Matches to a protected image or existing candidate are withheld. Use the existing eligible shortlist copy where appropriate.
-4. Edit `source_provenance.csv` as UTF-8 and save it under the same name. Keep the generated ID, filename, hash and hint columns intact. For each non-overlapping photo you personally reviewed, record the original publisher photo page in `publisher_url`, set `decision` to `accept`, and enter your reviewer name and actual `reviewed_on` date (`YYYY-MM-DD`). Leave unknown evidence `pending` or mark it `reject`. The original image URL, creator, license, license URL and attribution can be left blank for the publisher check to fill. Filled values must agree with the publisher. Google Drive supplies the stored bytes. Usage rights must come from the original publisher and apply to that photo.
-5. Rerun **C1b** with `verify_publisher_pages = True`. Only supported Wikimedia Commons and Flickr pages can be verified. Commons verification checks the publisher checksum. Flickr requires `FLICKR_API_KEY` and compares the local file to the single original fetched from the publisher, without catalog search. Unsupported sites, missing rights, missing evidence and byte mismatches remain pending. The importer keeps the original bytes and earlier CSV decisions on rerun. `eligible_for_c2` in the report means the photo passed this gate and still needs the C2 selection and later annotation review.
-6. In **C2**, put eligible `drive:…` IDs under `train` or `val`. You can combine them with the existing catalog IDs. If the catalog photos are already open in an annotation project, select only the added photos and import the additional same-role package into that project. Keep known sessions, products and source series in the C2 group fields. The independent test pool continues to use its separate workflow. Follow B6 after local annotation.
+1. Run **A** and **C**. In **C1b**, use the existing development run name and enable `register_pinterest_quarantine`. The cell reads the existing `drive_imports/imported.json`, verifies the stored SHA-256 values, and registers Pinterest as the discovery platform. The ledger retains `unverified` rights and leaves publisher, creator and license unknown. C1b preserves the existing copies, original Drive files, selections, and receipts. Skip C1 and the earlier acquisition cells.
+2. In **C2**, point `saved_development_selection` to the existing `phase8b/external_selections/<run>` folder. Reuse the role ZIPs and their existing evidence after C2 validates their photos against the eligible catalog. If the picks were never packaged, paste the existing verified `commons:…` or `flickr:…` IDs under train and val and record the rights reviewer and date. C2 can validate the saved selection as a whole, including session, product and source groups. If annotation work already exists, resume those same projects. Use **B6** to preflight and admit reviewed exports if they are still pending.
+3. Run **Coverage preflight** to compare V1 plus admitted public batches with all current eligible intake after exclusions and duplicate grouping. The 12 groups per class for training are a collection goal. The report separately shows the build review minima of one train group, two validation groups and three independent test groups per class, plus the 60-image independent test goal. Saved shortlist counts are image counts and need box annotations and group checks before they establish coverage.
+4. Use **D** with the existing eligible, separately annotated independent test set and retain its seal SHA-256. If a seal already exists, reuse it. Run **E** with that digest and inspect the final coverage before training. V1 plus admitted public expansion can supply training, since the public batch receipts are train-only and the V1 validation and test sets remain reserved. They supply zero V2 validation and independent test images on their own. If no suitable eligible holdout already exists, the full V2 workflow is blocked at independent evaluation. A sealed test is still required after the coverage preflight.
+
+The actual per-class group counts must come from the private approved V1 and
+Drive intake. The 380 reported public intake rows are a raw intake count before
+applying the milk exclusion, duplicate grouping and other eligibility rules.
+
+### Optional private experimental annotation
+
+Download `phase8b/experimental/pinterest_annotation.zip` from Drive and extract
+it outside the repository and approved intake. To open it from PowerShell after
+[local setup](custom_annotation.md#start-on-windows), run the following.
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.annotate_custom --role experimental `
+  --project "$env:USERPROFILE\KostMate-private\pinterest-experimental" `
+  --experimental-manifest "$env:USERPROFILE\Downloads\pinterest_annotation\experimental.json"
+```
+
+Save visual reviews and boxes in the experimental editor and resume by reopening
+the same project. This mode has no training, validation, test or YOLO export.
+Its reviews record visual checks only. Keep both the archive and local project
+private. The quarantine applies by SHA-256 to copies from any source. A valid
+usage basis must be documented and the quarantine explicitly reviewed before
+any future release into the normal intake workflow.
 
 ## Read the C1 reports
 

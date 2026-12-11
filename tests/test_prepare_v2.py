@@ -13,10 +13,11 @@ from scripts.custom_annotation import AnnotationProject
 from scripts.model_training import write_json
 from scripts.prepare_dataset import MANIFEST as V1_FIELDS, approval_digest, digest
 from scripts.prepare_v2 import (CLASSES, CONFIG, LICENSES, MANIFEST, PUBLIC_EXCLUSIONS, PUBLIC_EXCLUSIONS_FILE,
-                                build, deterministic_json, development_digest, group_rows, load_new, read_yaml,
+                                build, deterministic_json, development_digest, development_preflight, group_rows, load_new, read_yaml,
                                 register_public_training_exclusion, rights_register, table, test_seal, verify_bundle)
 from scripts.v2_acquisition import coco_drafts
 from scripts.public_workflow import register_external_rights, stage_custom, stage_custom_bundles
+from scripts.rights_quarantine import PINTEREST_QUARANTINE
 
 
 class Phase8BTest(unittest.TestCase):
@@ -102,6 +103,34 @@ class Phase8BTest(unittest.TestCase):
         result = build(self.v1, self.staging, self.manifest, self.rights, self.lock, sha, dest,
                        baseline_spec=self.spec, config=self.config)
         return result, dest
+
+    def test_coverage_preflight_does_not_use_v1_evaluation_as_v2_holdout(self):
+        args, _ = self.admitted_milk()
+        register_public_training_exclusion(self.staging, **args)
+        report = development_preflight(self.v1, self.staging, config=self.config, baseline_spec=self.spec)
+        baseline = report["v1_and_admitted_public"]
+        self.assertEqual(baseline["images"], {"train": 1, "val": 0, "test": 0})
+        self.assertEqual(set(baseline["coverage_gaps"]["val"]), set(CLASSES))
+        self.assertEqual(set(baseline["coverage_gaps"]["test"]), set(CLASSES))
+        self.assertEqual(report["all_current_eligible_intake"]["images"]["test"], 1)
+        self.assertEqual(report["status"], "coverage_only_test_seal_not_checked")
+        self.assertFalse(self.lock.exists())
+
+    def test_quarantined_bytes_block_train_and_test_aliases(self):
+        path = self.staging / PINTEREST_QUARANTINE
+        record = dict(candidate_id="drive:" + "1" * 20, sha256=digest(self.staging / "train-custom.png"),
+                      discovery_platform="Pinterest", usage_rights="unverified")
+        sha = self.seal()
+        write_json(path, [record])
+        with self.assertRaisesRegex(ValueError, "train-custom is quarantined"):
+            self.build(sha)
+        write_json(path, [dict(record, sha256=digest(self.staging / "holdout.png"))])
+        with self.assertRaisesRegex(ValueError, "holdout is quarantined"):
+            self.seal()
+        write_json(path, [dict(record, sha256="1" * 64)])
+        receipt, dest = self.build(sha)
+        self.assertTrue((dest / "development" / PINTEREST_QUARANTINE).is_file())
+        self.assertEqual(verify_bundle(dest, sha), receipt)
 
     def test_build_preserves_source_and_exports_test_separately(self):
         diagnostic_group = self.roles[3]["capture_session"]

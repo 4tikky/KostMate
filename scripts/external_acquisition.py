@@ -25,6 +25,7 @@ from scripts.external_semantics import rank_candidates
 from scripts.model_training import write_json
 from scripts.prepare_v2 import (BASELINE, CONFIG, PUBLIC_EXCLUSIONS_FILE, apply_public_exclusions, digest, group_rows,
                                 CLASSES, image_info, inside, load_baseline, load_new, public_exclusions, rights_register)
+from scripts.rights_quarantine import PINTEREST_QUARANTINE, quarantined_photos
 
 COMMONS_API = "https://commons.wikimedia.org/w/api.php"
 OPENVERSE_API = "https://api.openverse.org/v1/images/"
@@ -648,9 +649,52 @@ def write_acquisition_reports(folder, catalog, audit, issues, transfers, referen
     return summary
 
 
-def package_selection(folder, output, decisions, *, reviewer, reviewed_on, groups=None):
+def saved_development_shortlist(folder, selection):
+    """Recover train/val choices and lineage from an existing verified-source package."""
+    from scripts.external_drive_import import IMPORT_DIR
+
+    pool_kind(folder, "development")
+    catalog = {row["source_id"]: row for row in read_json_or(folder / "catalog.json", [])}
+    rejected = read_json_or(folder / "rejected_candidates.json", {})
+    quarantine = quarantined_photos(folder / IMPORT_DIR / PINTEREST_QUARANTINE)
+    forbidden = {row["sha256"] for row in quarantine.values()}
+    decisions, groups = {}, {}
+    checked = []
+    for role in ("train", "val"):
+        target = selection / f"external_{role}" / "selection.json"
+        if not target.exists():
+            continue
+        package = read_json_or(target, {})
+        if package.get("schema") != 1 or package.get("role") != role:
+            raise ValueError(f"Invalid saved {role} selection: {target}")
+        decisions[role] = []
+        for photo in package["photos"]:
+            record = photo["provenance"]
+            identifier = record["source_id"]
+            candidate = catalog.get(identifier, {})
+            if (not candidate.get("eligible") or identifier in rejected or identifier in groups
+                    or record["sha256"] in forbidden or candidate.get("sha256") != record["sha256"]):
+                raise ValueError(f"Saved selection needs review against the current eligible catalog: {identifier}")
+            exact, dhash, mirror, _ = check_original(inside(target.parent, photo["file"]), candidate)
+            lineage_groups = check_provenance(record, exact)
+            decisions[role].append(identifier)
+            groups[identifier] = dict(capture_session=photo["capture_session"], product_groups=photo["product_groups"],
+                                      source_series=record.get("source_series", ""))
+            checked.append(dict(id=identifier, role=role, split=role, dataset=EXTERNAL_SOURCE,
+                                sha256=exact, dhash=dhash, mirror=mirror, baseline_group="", original_id=identifier,
+                                source_lineage=lineage_groups, capture_session=photo["capture_session"],
+                                product_groups=photo["product_groups"]))
+    if not groups:
+        raise ValueError("Choose a folder containing an existing C2 development selection.")
+    for cluster in group_rows(checked, read_yaml(CONFIG)["near_threshold"]):
+        if len({row["role"] for row in cluster}) > 1:
+            raise ValueError("Saved selection crosses roles within a leakage group: " + ", ".join(row["id"] for row in cluster))
+    return decisions, groups
+
+
+def package_selection(folder, output, decisions, *, reviewer, reviewed_on, groups=None, include_drive=True):
     """Accept explicit photo IDs after visual and publisher-page review and create private role packages."""
-    from scripts.external_drive_import import eligible_drive_candidates
+    from scripts.external_drive_import import IMPORT_DIR, eligible_drive_candidates
 
     if not reviewer.strip():
         raise ValueError("Identify the visual and rights reviewer.")
@@ -664,7 +708,9 @@ def package_selection(folder, output, decisions, *, reviewer, reviewed_on, group
     groups = groups or {}
     rejected = read_json_or(folder / "rejected_candidates.json", {})
     catalog = {row["source_id"]: row for row in read_json_or(folder / "catalog.json", [])}
-    if mode == "development":
+    quarantine = quarantined_photos(folder / IMPORT_DIR / PINTEREST_QUARANTINE)
+    forbidden = {row["sha256"] for row in quarantine.values()}
+    if mode == "development" and include_drive:
         catalog.update(eligible_drive_candidates(folder))
     selected, packages = [], defaultdict(list)
     assigned, publisher_ids = set(), set()
@@ -673,6 +719,8 @@ def package_selection(folder, output, decisions, *, reviewer, reviewed_on, group
             candidate = catalog.get(identifier, {})
             if identifier in assigned or identifier in rejected or not candidate.get("eligible"):
                 raise ValueError(f"Select each eligible candidate at most once: {identifier}")
+            if candidate["sha256"] in forbidden:
+                raise ValueError(f"Photo is quarantined for unverified usage rights: {identifier}")
             if role == "test" and candidate.get("semantic"):
                 raise ValueError(f"Independent test photo was model-ranked: {identifier}")
             if candidate["source_id"] in publisher_ids:

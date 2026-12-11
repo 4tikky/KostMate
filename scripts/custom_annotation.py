@@ -18,6 +18,7 @@ from scripts.prepare_v2 import (CLASSES, CUSTOM_REVIEW_BOUND, CUSTOM_REVIEW_PREF
                                 box_scene, checked_boxes, digest, image_info, inside, verify_custom_review)
 
 CUSTOM_ROLES = ("train", "val", "test")
+EXPERIMENTAL_ROLE = "experimental"
 METADATA = ("capture_session", "original_id", "product_groups", "rights_ref")
 
 
@@ -48,8 +49,8 @@ def label_text(boxes):
 
 class AnnotationProject:
     def __init__(self, folder, role):
-        if role not in CUSTOM_ROLES:
-            raise ValueError("Select train, val or test.")
+        if role not in (*CUSTOM_ROLES, EXPERIMENTAL_ROLE):
+            raise ValueError("Select train, val, test or experimental.")
         self.folder = folder
         self.state = folder / "project.json"
         if self.state.is_file():
@@ -70,6 +71,8 @@ class AnnotationProject:
             candidate.replace(self.state)
 
     def import_external(self, manifest):
+        if self.role == EXPERIMENTAL_ROLE:
+            raise ValueError("Open approved external selections in their own training or evaluation project.")
         package = json.loads(manifest.read_text(encoding="utf-8"))
         if package.get("schema") != 1 or package.get("role") != self.role or not package.get("photos"):
             raise ValueError("Open an external selection package exported for this role.")
@@ -89,7 +92,25 @@ class AnnotationProject:
         self.save()
         return self.import_images(paths, external=evidence)
 
-    def import_images(self, paths, *, external=None):
+    def import_experimental(self, manifest):
+        if self.role != EXPERIMENTAL_ROLE:
+            raise ValueError("Unverified photos require a separate experimental project.")
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        if data.get("schema") != 1 or data.get("purpose") != "experimental_annotation" or not data.get("photos"):
+            raise ValueError("Open a quarantined experimental package.")
+        evidence = {}
+        for row in data["photos"]:
+            image = inside(manifest.parent, row["file"])
+            if (row.get("discovery_platform") != "Pinterest" or row.get("usage_rights") != "unverified"
+                    or any(row.get(name) for name in ("publisher_url", "license", "creator"))
+                    or digest(image) != row.get("sha256")):
+                raise ValueError(f"Experimental photo provenance or bytes changed: {image.name}")
+            evidence[image] = row
+        return self.import_images(evidence, experimental=evidence)
+
+    def import_images(self, paths, *, external=None, experimental=None):
+        if (self.role == EXPERIMENTAL_ROLE) != (experimental is not None):
+            raise ValueError("Import unverified images only through their experimental manifest.")
         if self.data.get("external") and external is None:
             raise ValueError("Import downloaded photos using their selection manifest.")
         by_hash = {item["sha256"] for item in self.data["items"]}
@@ -127,6 +148,12 @@ class AnnotationProject:
                 item.update(external_provenance=record, capture_session=row["capture_session"],
                             original_id=record["source_id"], rights_ref=record["source_id"],
                             product_groups=row["product_groups"])
+            if experimental is not None:
+                row = experimental[path]
+                if row["sha256"] != digest_value:
+                    raise ValueError("The experimental image changed during import.")
+                item.update(experimental_provenance=row, original_filename=row["filename"],
+                            original_id=row["candidate_id"], rights_ref="unverified")
             self.data["items"].append(item)
             by_hash.add(digest_value)
             added += 1
@@ -138,6 +165,8 @@ class AnnotationProject:
         updates = {key: metadata[key].strip() for key in METADATA} if metadata is not None else {}
         if "external_provenance" in item and updates.get("rights_ref", item["rights_ref"]) != item["rights_ref"]:
             raise ValueError("The source-linked rights reference is fixed for an external photo.")
+        if self.role == EXPERIMENTAL_ROLE and updates.get("rights_ref", "unverified") != "unverified":
+            raise ValueError("Usage rights stay unverified in this experimental workspace.")
         if boxes is not None:
             label_text(boxes)
             updates["boxes"] = boxes
@@ -146,6 +175,8 @@ class AnnotationProject:
         if assisted:
             if self.role == "test":
                 raise ValueError("Independent test annotation is manual only.")
+            if self.role == EXPERIMENTAL_ROLE:
+                raise ValueError("The experimental workspace accepts manual boxes only.")
             updates["assisted"] = True
         if any(item[key] != value for key, value in updates.items()):
             item.update(updates, review=None)
@@ -153,15 +184,20 @@ class AnnotationProject:
 
     def review(self, index, reviewer, *, reviewed_on, confirmed, notes=""):
         item = self.data["items"][index]
-        if not confirmed or not reviewer.strip() or any(not item[key] for key in METADATA if key != "product_groups"):
+        if not confirmed or not reviewer.strip():
+            raise ValueError("Confirm the individual review and enter the reviewer.")
+        if self.role != EXPERIMENTAL_ROLE and any(not item[key] for key in METADATA if key != "product_groups"):
             raise ValueError("Confirm the individual review and enter the reviewer, session, original ID and rights reference.")
         label_text(item["boxes"])
         item["notes"] = notes.strip()
+        decision = "experimental_visual_review" if self.role == EXPERIMENTAL_ROLE else "reviewed_complete"
         item["review"] = dict(reviewer=reviewer.strip(), reviewed_on=date.fromisoformat(reviewed_on).isoformat(),
-                              decision="reviewed_complete", notes=item["notes"])
+                              decision=decision, notes=item["notes"])
         self.save()
 
     def export(self, parent):
+        if self.role == EXPERIMENTAL_ROLE:
+            raise ValueError("Experimental annotations stay in the local workspace and cannot export a dataset.")
         items = self.data["items"]
         if not items or any(not item["review"] for item in items):
             raise ValueError("Explicitly review every photo in this project before export.")

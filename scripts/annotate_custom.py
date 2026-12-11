@@ -8,7 +8,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from PIL import Image, ImageTk
 
-from scripts.custom_annotation import (CLASSES, CUSTOM_ROLES, METADATA, AnnotationProject, V1Suggestions,
+from scripts.custom_annotation import (CLASSES, CUSTOM_ROLES, EXPERIMENTAL_ROLE, METADATA, AnnotationProject, V1Suggestions,
                                        geometry, upright_rgb)
 from scripts.prepare_v2 import IMAGE_TYPES
 
@@ -16,6 +16,7 @@ from scripts.prepare_v2 import IMAGE_TYPES
 class Annotator:
     def __init__(self, root, project):
         self.root, self.project = root, project
+        self.experimental = project.role == EXPERIMENTAL_ROLE
         self.index = project.data["index"]
         self.items = project.data["items"]
         self.photo = self.selected = self.drag = self.model = None
@@ -34,11 +35,12 @@ class Annotator:
 
         toolbar = ttk.Frame(root, padding=8)
         toolbar.pack(fill="x")
-        if not project.data.get("external"):
+        if not self.experimental and not project.data.get("external"):
             ttk.Button(toolbar, text="Import photos", command=self.import_photos).pack(side="left", padx=3)
-        for title, action in [("Previous", lambda: self.navigate(-1)), ("Next", lambda: self.navigate(1)),
-                              ("Export reviewed YOLO", self.export)]:
+        for title, action in [("Previous", lambda: self.navigate(-1)), ("Next", lambda: self.navigate(1))]:
             ttk.Button(toolbar, text=title, command=action).pack(side="left", padx=3)
+        if not self.experimental:
+            ttk.Button(toolbar, text="Export reviewed YOLO", command=self.export).pack(side="left", padx=3)
         ttk.Label(toolbar, textvariable=self.status).pack(side="left", padx=8)
 
         sidebar = ttk.Frame(root, padding=10)
@@ -64,12 +66,15 @@ class Annotator:
         ttk.Button(sidebar, text="Delete selected box", command=self.delete).pack(fill="x", pady=5)
         for key, label in zip(METADATA, ("Capture session ID", "Original image ID", "Product group IDs (separate with ;)",
                                          "Consent or rights reference")):
-            state = "readonly" if key == "rights_ref" and project.data.get("external") else "normal"
+            state = "readonly" if key == "rights_ref" and (self.experimental or project.data.get("external")) else "normal"
             self.entry(sidebar, label, self.metadata[key], state=state)
         self.entry(sidebar, "Reviewer", self.reviewer)
         self.entry(sidebar, "Review notes (optional)", self.notes)
         ttk.Button(sidebar, text="Mark this photo reviewed", command=self.review).pack(fill="x", pady=7)
-        if project.role != "test":
+        if self.experimental:
+            ttk.Label(sidebar, text="Pinterest discovery · usage rights unverified\nAnnotations stay in this project.",
+                      wraplength=255).pack(anchor="w")
+        elif project.role != "test":
             self.entry(sidebar, "V1 confidence", self.confidence)
             ttk.Button(sidebar, text="Suggest boxes with V1", command=self.suggest).pack(fill="x", pady=4)
         else:
@@ -257,10 +262,14 @@ class Annotator:
         if not self.item:
             return
         self.save_fields()
-        question = ("Confirm this downloaded photo has the recorded source and usage rights. "
-                    if self.item.get("external_provenance") else "Confirm this is an original photo with recorded permission. ")
+        if self.experimental:
+            question = "Save an experimental visual review with usage rights still unverified. "
+        elif self.item.get("external_provenance"):
+            question = "Confirm this downloaded photo has the recorded source and usage rights. "
+        else:
+            question = "Confirm this is an original photo with recorded permission. "
         question += "Did you check every visible target object and verify each box and class?"
-        if not self.item["boxes"]:
+        if not self.item["boxes"] and not self.experimental:
             question += " This photo will be a negative with no target objects."
         if messagebox.askyesno("Review this photo", question):
             try:
@@ -283,8 +292,10 @@ class Annotator:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, required=True)
-    parser.add_argument("--role", choices=CUSTOM_ROLES, required=True)
-    parser.add_argument("--external-selection", type=Path, help="Path to the role's selection.json")
+    parser.add_argument("--role", choices=(*CUSTOM_ROLES, EXPERIMENTAL_ROLE), required=True)
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--external-selection", type=Path, help="Path to the role's selection.json")
+    inputs.add_argument("--experimental-manifest", type=Path, help="Path to the quarantined experimental.json")
     args = parser.parse_args()
     project = AnnotationProject(args.project, args.role)
     if args.external_selection:
@@ -292,6 +303,11 @@ def main():
         if errors:
             parser.error("\n".join(errors))
         print(f"Imported {added} external photos. {copies} already present.")
+    if args.experimental_manifest:
+        added, copies, errors = project.import_experimental(args.experimental_manifest)
+        if errors:
+            parser.error("\n".join(errors))
+        print(f"Imported {added} experimental photos. {copies} already present.")
     root = tk.Tk()
     Annotator(root, project)
     root.mainloop()

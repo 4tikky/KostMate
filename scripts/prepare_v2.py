@@ -21,6 +21,7 @@ from scripts.model_evaluation import annotate, normalized_to_xyxy
 from scripts.model_training import verify_approved, write_json
 from scripts.prepare_dataset import digest
 from scripts.preparation_groups import lineage
+from scripts.rights_quarantine import PINTEREST_QUARANTINE, quarantined_photos, require_clear_rights
 from scripts.validate_annotations import validate
 from scripts.verify_browser_model import CLASSES
 
@@ -282,6 +283,7 @@ def load_new_rows(root, intake, rights, *, only_test=False):
         if has_custom_review(row):
             verify_custom_review(root, row)
         records.append(row)
+    require_clear_rights(records, quarantined_photos(root / PINTEREST_QUARANTINE))
     return records
 
 
@@ -515,17 +517,40 @@ def materialize(folder, rows):
               [{**{key: row[key] for key in OUTPUT_FIELDS if key != "boxes"}, "boxes": len(row["boxes"])} for row in rows])
 
 
-def report(folder, rows, kept, config, public_exclusion_audit):
+def coverage_summary(kept, config):
     by_split = defaultdict(list)
-    group_counts, source_groups = defaultdict(set), defaultdict(set)
+    group_counts = defaultdict(set)
+    for row in kept:
+        split = row["split"]
+        by_split[split].append(row)
+        for cls in {box[0] for box in row["boxes"]}:
+            group_counts[split, cls].add(row["group"])
+    targets = config["collection_targets"]
+    coverage = {split: {name: len(group_counts[split, cls]) for cls, name in NAMES.items()}
+                for split in ("train", "val", "test")}
+    minimum = {"train": 1, "val": targets["validation_groups_per_class"], "test": targets["test_groups_per_class"]}
+    gaps = {split: [name for name, count in terms.items() if count < minimum[split]] for split, terms in coverage.items()}
+    test_below_goal = len(by_split["test"]) < targets["independent_test"]
+    return {
+        "images": {split: len(by_split[split]) for split in coverage},
+        "groups": {split: len({row["group"] for row in by_split[split]}) for split in coverage},
+        "class_groups": coverage, "coverage_gaps": gaps, "minimum_groups_per_class": minimum,
+        "training_groups_below_collection_goal": [name for name, count in coverage["train"].items()
+                                                  if count < targets["minority_training_groups"]],
+        "training_collection_goal_per_class": targets["minority_training_groups"],
+        "test_image_goal": targets["independent_test"], "test_below_image_goal": test_below_goal,
+        "ready_for_experiment_review": not any(gaps.values()) and not test_below_goal,
+    }
+
+
+def report(folder, rows, kept, config, public_exclusion_audit, quarantine_count):
+    source_groups = defaultdict(set)
     distribution, sources, scales, scenes = Counter(), Counter(), Counter(), Counter()
     for row in kept:
         split, source = row["split"], row["source"]
-        by_split[split].append(row)
         sources[split, source, row["lineage"]] += 1
         scenes[split, row["scene"]] += 1
         for cls in {box[0] for box in row["boxes"]}:
-            group_counts[split, cls].add(row["group"])
             source_groups[split, source, NAMES[cls]].add(row["group"])
             distribution[split, source, NAMES[cls], "images"] += 1
         for cls, _, _, width, height in row["boxes"]:
@@ -566,30 +591,20 @@ def report(folder, rows, kept, config, public_exclusion_audit):
         sample.thumbnail((640, 640))
         sample.save(previews / (row["id"] + ".jpg"))
 
-    targets = config["collection_targets"]
-    coverage = {split: {name: len(group_counts[split, cls]) for cls, name in NAMES.items()}
-                for split in ("train", "val", "test")}
-    minimum = {"train": 1, "val": targets["validation_groups_per_class"], "test": targets["test_groups_per_class"]}
-    gaps = {split: [name for name, n in terms.items() if n < minimum[split]] for split, terms in coverage.items()}
     summary = {
-        "images": {split: len(by_split[split]) for split in coverage},
-        "groups": {split: len({row["group"] for row in by_split[split]}) for split in coverage},
-        "class_groups": coverage, "coverage_gaps": gaps, "minimum_groups_per_class": minimum,
-        "training_groups_below_collection_goal": [name for name, n in coverage["train"].items()
-                                                  if n < targets["minority_training_groups"]],
+        **coverage_summary(kept, config),
         "custom_development_scenes": dict(Counter(row["scene"] for row in kept
                                                    if row["source"] == "custom" and row["split"] in {"train", "val"})),
         "external_development_scenes": dict(Counter(row["scene"] for row in kept
                                                      if row["source"] == EXTERNAL_SOURCE and row["split"] in {"train", "val"})),
-        "test_below_image_goal": len(by_split["test"]) < targets["independent_test"],
         "public_training_exclusions": {
             "registered_images": sum(row["match"] == "registered_id" for row in public_exclusion_audit),
             "matched_rows": len({row["matched_id"] for row in public_exclusion_audit}),
         },
+        "pinterest_quarantined": quarantine_count,
         "leakage_check": "Passed exact SHA, mirrored dHash candidate grouping and declared lineage checks on available inputs.",
         "limitations": "Unknown lineage, visual matches missed by dHash, and incomplete V1 annotations remain possible.",
     }
-    summary["ready_for_experiment_review"] = not any(gaps.values()) and not summary["test_below_image_goal"]
     write_json(folder / "summary.json", summary)
     return summary
 
@@ -599,10 +614,50 @@ def development_digest(folder):
     dataset.extend(f"{p.name}:{digest(p)}" for p in sorted((folder / "public_review").glob("admission-*.json")))
     dataset.extend(f"{p.relative_to(folder).as_posix()}:{digest(p)}"
                    for p in sorted(folder.glob("custom_*/reviews/*.json")))
-    exclusions = folder / PUBLIC_EXCLUSIONS_FILE
-    if exclusions.exists():
-        dataset.append(f"{exclusions.name}:{digest(exclusions)}")
+    for name in (PUBLIC_EXCLUSIONS_FILE, PINTEREST_QUARANTINE):
+        ledger = folder / name
+        if ledger.exists():
+            dataset.append(f"{name}:{digest(ledger)}")
     return hashlib.sha256("|".join(dataset).encode("utf-8")).hexdigest()
+
+
+def candidate_rows(baseline, new, exclusions, quarantine, config):
+    rows = [dict(row) for row in (*baseline, *new)]
+    require_clear_rights(rows, quarantine)
+    exclusion_audit = apply_public_exclusions(rows, exclusions)
+    external_ids = {row["id"] for row in rows if row["source"] == EXTERNAL_SOURCE and not row["excluded"]}
+    overlaps = protected_external_matches(rows, external_ids, config["near_threshold"])
+    if overlaps:
+        first = min(overlaps)
+        raise ValueError(f"External photo {first} overlaps protected input: {', '.join(overlaps[first])}")
+    assign(group_rows(rows, config["near_threshold"]), config)
+    return rows, select_unique(rows), exclusion_audit
+
+
+def development_preflight(approved, root, *, review_path=None, config=None, baseline_spec=None):
+    """Measure the same eligible groups as a build without writing a dataset or assuming a test seal."""
+    config = config if config is not None else read_yaml(CONFIG)
+    spec = baseline_spec if baseline_spec is not None else read_yaml(BASELINE)["dataset"]
+    rights = rights_register(root / "licenses.csv")
+    new = load_new(root, root / "inputs.csv", rights)
+    require_diagnostics(new, config)
+    baseline = load_baseline(approved, rights, review_path, spec)
+    exclusions = public_exclusions(root / PUBLIC_EXCLUSIONS_FILE)
+    quarantine = quarantined_photos(root / PINTEREST_QUARANTINE)
+    public_only = [row for row in new if row["role"] == "diagnostic" or row["annotation_review"].startswith("public_batch:")]
+    report = {"status": "coverage_only_test_seal_not_checked", "pinterest_quarantined": len(quarantine)}
+    for scope, records in (("v1_and_admitted_public", public_only), ("all_current_eligible_intake", new)):
+        _, kept, _ = candidate_rows(baseline, records, exclusions, quarantine, config)
+        report[scope] = coverage_summary(kept, config)
+    return report
+
+
+def require_diagnostics(new, config):
+    expected_count = config["expected_diagnostic_images"]
+    diagnostic_count = len({row["sha256"] for row in new if row["role"] == "diagnostic"})
+    if diagnostic_count < expected_count:
+        raise ValueError(f"Stage at least {expected_count} unique previously inspected diagnostic images for "
+                         f"exclusion checks. Found {diagnostic_count} distinct SHA-256 hashes.")
 
 
 def build(approved, root, manifest_path, rights_path, lock_path, expected_lock, output,
@@ -619,26 +674,15 @@ def build(approved, root, manifest_path, rights_path, lock_path, expected_lock, 
         raise ValueError("Invalid validation fraction or Hamming threshold.")
     rights = rights_register(rights_path)
     new = load_new(root, manifest_path, rights)
-    expected_count = config["expected_diagnostic_images"]
-    diagnostic_count = len({row["sha256"] for row in new if row["role"] == "diagnostic"})
-    if diagnostic_count < expected_count:
-        raise ValueError(f"Stage at least {expected_count} unique previously inspected diagnostic images for "
-                         f"exclusion checks. Found {diagnostic_count} distinct SHA-256 hashes.")
+    require_diagnostics(new, config)
     seal = test_seal(new, rights)
     recorded = json.loads(lock_path.read_text(encoding="utf-8"))
     if recorded != seal or expected_lock != seal["sha256"]:
         raise ValueError("Locked test data, annotations, rights, metadata or expected SHA-256 changed.")
-    rows = load_baseline(approved, rights, review_path, baseline_spec) + new
+    baseline = load_baseline(approved, rights, review_path, baseline_spec)
     exclusions = public_exclusions(root / PUBLIC_EXCLUSIONS_FILE)
-    public_exclusion_audit = apply_public_exclusions(rows, exclusions)
-    external_ids = {row["id"] for row in new if row["source"] == EXTERNAL_SOURCE and not row["excluded"]}
-    overlaps = protected_external_matches(rows, external_ids, config["near_threshold"])
-    if overlaps:
-        first = min(overlaps)
-        raise ValueError(f"External photo {first} overlaps protected input: {', '.join(overlaps[first])}")
-    groups = group_rows(rows, config["near_threshold"])
-    assign(groups, config)
-    kept = select_unique(rows)
+    quarantine = quarantined_photos(root / PINTEREST_QUARANTINE)
+    rows, kept, public_exclusion_audit = candidate_rows(baseline, new, exclusions, quarantine, config)
     if not any(row["split"] == "train" for row in kept):
         raise ValueError("No usable, rights-verified training images remain.")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -668,12 +712,14 @@ def build(approved, root, manifest_path, rights_path, lock_path, expected_lock, 
                     shutil.copyfile(root / reference, target)
         if exclusions:
             write_csv(training / PUBLIC_EXCLUSIONS_FILE, PUBLIC_EXCLUSIONS, exclusions.values())
+        if quarantine:
+            write_json(training / PINTEREST_QUARANTINE, list(quarantine.values()))
         write_csv(training / "licenses.csv", LICENSES, [rights[source] for source in sorted({row["source"] for row in develop_rows})])
         manifest = {"train": "images/train", "val": "images/val", "names": dict(enumerate(CLASSES))}
         (training / "images/val").mkdir(exist_ok=True)
         (training / "data.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
         write_json(evaluation / "test_seal.json", seal)
-        summary = report(reports, rows, kept, config, public_exclusion_audit)
+        summary = report(reports, rows, kept, config, public_exclusion_audit, len(quarantine))
         receipt = dict(baseline_dataset_sha256=baseline_spec["sha256"], development_sha256=development_digest(training),
                        test_sha256=expected_lock, config=config, review_ready=summary["ready_for_experiment_review"])
         write_json(candidate / "candidate.json", receipt)
@@ -696,11 +742,13 @@ def verify_bundle(candidate, expected_test):
     exclusions = public_exclusions(development / PUBLIC_EXCLUSIONS_FILE)
     excluded_ids = exclusions.keys() | REQUIRED_PUBLIC_EXCLUSION_IDS
     excluded_hashes = {row["sha256"] for row in exclusions.values()}
+    quarantine = quarantined_photos(development / PINTEREST_QUARANTINE)
     locked = indexed(seal["records"], "id")
     seen_groups, seen_hashes = {}, {}
     for folder, splits in ((development, {"train", "val"}), (evaluation, {"test"})):
         expected_files = set()
         rows = indexed(table(folder / "dataset_manifest.csv", OUTPUT_FIELDS), "id")
+        require_clear_rights(rows.values(), quarantine)
         if folder == evaluation and set(rows) != set(locked):
             raise ValueError("Exported test manifest differs from the sealed set.")
         for row in rows.values():

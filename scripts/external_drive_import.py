@@ -18,6 +18,7 @@ from scripts.external_provenance import check_provenance
 from scripts.model_training import write_json
 from scripts.prepare_v2 import CLASSES, CONFIG, deterministic_json, digest, indexed, inside, table
 from scripts.public_review import write_table
+from scripts.rights_quarantine import PINTEREST_QUARANTINE, quarantined_photos
 
 IMPORT_DIR = "drive_imports"
 PROVENANCE = "source_provenance.csv"
@@ -170,6 +171,7 @@ def import_drive_images(source, pool, intake, approved, *, sources=None, additio
             row["status"] = row["reason"]
     cache_path = work / "verified_publishers.json"
     cache = read_json_or(cache_path, {})
+    quarantine = quarantined_photos(work / PINTEREST_QUARANTINE)
     catalog = []
     for row in records:
         identity = row["candidate_id"]
@@ -177,6 +179,9 @@ def import_drive_images(source, pool, intake, approved, *, sources=None, additio
         row["reason_detail"] = ""
         cached = cache.get(identity, {})
         record = cached.get("provenance") if cached.get("review_key") == review_key(review) else None
+        if identity in quarantine:
+            row.update(status="quarantined_unverified_rights", reason_detail="Pinterest discovery")
+            continue
         if row.get("status"):
             continue
         if review["decision"] == "reject":
@@ -223,5 +228,65 @@ def eligible_drive_candidates(pool):
     if not (work / "selection_candidates.json").exists():
         return {}
     reviews = indexed(table(work / PROVENANCE, FIELDS), "candidate_id")
+    quarantine = quarantined_photos(work / PINTEREST_QUARANTINE)
+    forbidden = {row["sha256"] for row in quarantine.values()}
     return {row["candidate_id"]: row for row in read_json_or(work / "selection_candidates.json", [])
-            if row["candidate_id"] in reviews and row["review_key"] == review_key(reviews[row["candidate_id"]])}
+            if row["sha256"] not in forbidden and row["candidate_id"] in reviews
+            and row["review_key"] == review_key(reviews[row["candidate_id"]])}
+
+
+def export_pinterest_workspace(pool, intake, output):
+    """Register the confirmed Drive batch and copy exact bytes into an experimental editor package."""
+    pool_kind(pool, "development")
+    work = pool / IMPORT_DIR
+    assets = indexed(read_json_or(work / "imported.json", []), "candidate_id")
+    if not assets:
+        raise ValueError("Use the existing C1b pool that contains the imported Pinterest batch.")
+    for protected in (pool.resolve(), intake.resolve()):
+        if output.resolve().is_relative_to(protected) or protected.is_relative_to(output.resolve()):
+            raise ValueError("Place the Pinterest workspace outside the acquisition pool and approved intake.")
+    records = []
+    paths = {}
+    for asset in assets.values():
+        original = inside(pool, asset["file"])
+        if digest(original) != asset["sha256"]:
+            raise ValueError(f"C1b original bytes changed: {asset['filename']}")
+        identifier = asset["candidate_id"]
+        records.append(dict(candidate_id=identifier, sha256=asset["sha256"], filename=asset["filename"],
+                            class_hint=asset["class_hint"], discovery_platform="Pinterest", usage_rights="unverified",
+                            publisher_url=None, creator=None, license=None))
+        paths[identifier] = original
+    # Keep existing entries and publish the intake guard before preparing anything for local annotation.
+    for ledger in (intake / PINTEREST_QUARANTINE, work / PINTEREST_QUARANTINE):
+        registered = quarantined_photos(ledger)
+        for row in records:
+            if registered.get(row["candidate_id"], row) != row:
+                raise ValueError(f"Pinterest quarantine conflicts for {row['candidate_id']}.")
+            registered[row["candidate_id"]] = row
+        with tempfile.TemporaryDirectory(prefix=".quarantine-", dir=ledger.parent) as temporary:
+            staged = Path(temporary) / ledger.name
+            write_json(staged, list(registered.values()))
+            staged.replace(ledger)
+
+    photos = [dict(row, file=f"images/{row['candidate_id'].split(':')[1]}{paths[row['candidate_id']].suffix}")
+              for row in records]
+    manifest = dict(schema=1, purpose="experimental_annotation", photos=photos)
+    if output.exists():
+        if read_json_or(output / "experimental.json", {}) != manifest:
+            raise FileExistsError(f"Choose a new experimental workspace path: {output}")
+        for row in photos:
+            if digest(inside(output, row["file"])) != row["sha256"]:
+                raise ValueError(f"The experimental copy changed: {row['filename']}")
+        return len(photos)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".pinterest-", dir=output.parent) as temporary:
+        stage = Path(temporary) / "workspace"
+        (stage / "images").mkdir(parents=True)
+        for row in photos:
+            target = stage / row["file"]
+            shutil.copyfile(paths[row["candidate_id"]], target)
+            if digest(target) != row["sha256"]:
+                raise ValueError(f"The experimental copy changed: {row['filename']}")
+        write_json(stage / "experimental.json", manifest)
+        stage.rename(output)
+    return len(photos)

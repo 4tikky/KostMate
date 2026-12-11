@@ -9,11 +9,13 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 from scripts.custom_annotation import AnnotationProject
-from scripts.external_acquisition import PhotoSources, package_selection
-from scripts.external_drive_import import FIELDS, IMPORT_DIR, PROVENANCE, filename_hint, import_drive_images
+from scripts.external_acquisition import PhotoSources, package_selection, saved_development_shortlist
+from scripts.external_drive_import import (FIELDS, IMPORT_DIR, PROVENANCE, export_pinterest_workspace,
+                                          filename_hint, import_drive_images)
 from scripts.model_training import write_json
 from scripts.prepare_v2 import image_info, table
 from scripts.public_review import write_table
+from scripts.rights_quarantine import PINTEREST_QUARANTINE
 
 
 class DriveImportTest(unittest.TestCase):
@@ -160,6 +162,57 @@ class DriveImportTest(unittest.TestCase):
         sources.download.assert_called_once()
         sources.openverse_page.assert_not_called()
         sources.wikimedia_page.assert_not_called()
+
+    def test_pinterest_preserves_bytes_and_blocks_c2_even_with_cached_eligibility(self):
+        self.run_import()
+        proof = self.publisher(self.photo)
+        identifier = self.set_review(publisher_url=proof["source_url"], decision="accept", reviewer="fixture",
+                                     reviewed_on="2026-12-11")
+        sources = Mock(spec=PhotoSources)
+        sources.from_publisher.return_value = proof
+        self.assertEqual(self.run_import(sources=sources)["statuses"], {"eligible_for_c2": 1})
+        csv_before = self.path.read_bytes()
+        intake = self.root / "intake"
+        intake.mkdir()
+        workspace = self.root / "experimental"
+        self.assertEqual(export_pinterest_workspace(self.pool, intake, workspace), 1)
+        self.assertEqual(export_pinterest_workspace(self.pool, intake, workspace), 1)
+        self.assertEqual(self.path.read_bytes(), csv_before)
+        evidence, = json.loads((intake / PINTEREST_QUARANTINE).read_text())
+        self.assertEqual(evidence["candidate_id"], identifier)
+        self.assertEqual(evidence["usage_rights"], "unverified")
+        self.assertTrue(all(evidence[key] is None for key in ("creator", "license", "publisher_url")))
+        with self.assertRaisesRegex(ValueError, "eligible candidate"):
+            package_selection(self.pool, self.root / "candidate", {"train": [identifier]}, reviewer="fixture",
+                              reviewed_on="2026-12-11")
+        manifest = workspace / "experimental.json"
+        item, = json.loads(manifest.read_text())["photos"]
+        self.assertEqual((workspace / item["file"]).read_bytes(), self.photo.read_bytes())
+        with self.assertRaisesRegex(ValueError, "separate experimental project"):
+            AnnotationProject(self.root / "normal-project", "train").import_experimental(manifest)
+        experiment = AnnotationProject(self.root / "experimental-project", "experimental")
+        self.assertEqual(experiment.import_experimental(manifest), (1, 0, []))
+        experiment.update(0, boxes=[[3, .2, .2, .4, .4]])
+        experiment.review(0, "Visual fixture", reviewed_on="2026-12-11", confirmed=True)
+        self.assertEqual(experiment.data["items"][0]["review"]["decision"], "experimental_visual_review")
+        with self.assertRaisesRegex(ValueError, "cannot export a dataset"):
+            experiment.export(self.root)
+
+    def test_reuse_saved_catalog_shortlist_with_lineage(self):
+        self.run_import()
+        row = self.publisher(self.photo)
+        sha256, dhash, mirror, _ = image_info(self.photo)
+        image = self.pool / "catalog-original.jpg"
+        image.write_bytes(self.photo.read_bytes())
+        row.update(sha256=sha256, dhash=dhash, mirror=mirror, file=image.name, eligible=True,
+                   discovered_by=["fixture"], queries=["egg"])
+        write_json(self.pool / "catalog.json", [row])
+        selection = self.root / "saved-selection"
+        groups = {"commons:21": dict(capture_session="fixture-session", product_groups="fixture-product",
+                                     source_series="fixture-series")}
+        package_selection(self.pool, selection, {"val": ["commons:21"]}, reviewer="fixture", reviewed_on="2026-12-11",
+                          groups=groups, include_drive=False)
+        self.assertEqual(saved_development_shortlist(self.pool, selection), ({"val": ["commons:21"]}, groups))
 
 
 if __name__ == "__main__":
