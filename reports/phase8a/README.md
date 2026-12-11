@@ -150,9 +150,9 @@ comparison. Keep baseline V1 available for every comparison.
 
 ## Check the egg photo hashes
 
-The project owner identified `telur (1).jpg` and `telur.jpg` as two filenames
-for the same photo. The private Phase 8A backup can establish whether they
-were byte-identical. After mounting Drive in Colab, run this read-only check.
+The project owner confirmed from the private Phase 8A backup that
+`telur (1).jpg` and `telur.jpg` were byte-identical. After mounting Drive in
+Colab, run this read-only check to reproduce the comparison.
 If the hashes differ, compare the original images visually because a JPEG
 can be re-encoded without changing which photo it shows.
 

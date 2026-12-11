@@ -2,6 +2,10 @@
 
 ## Capture checklist
 
+For the custom pilot, start with the smaller collection and local annotation tool in
+[Phase 8B.3](custom_annotation.md). The broader collection goals below remain useful
+when planning follow-up coverage.
+
 - Start with 120 single-object development photos, 30 same-category
   multi-object photos, 50 mixed-category development photos and 60 independent
   test photos. Count independent capture groups and packages before increasing

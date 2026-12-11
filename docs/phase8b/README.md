@@ -142,14 +142,19 @@ in leakage checks. Do not reuse the annotation license as the image license.
 
 ### Phase 8A diagnostic deduplication
 
-The original diagnostic run covered nine filenames. The project owner visually
-identified `telur (1).jpg` and `telur.jpg` as the same egg photo and staged eight
-unique photos in Drive. The build minimum counts eight distinct image SHA-256
-hashes. Keep one copy of the egg photo in the diagnostic intake. The repository
-contains synthetic fixture results. The correction relies on the owner's
-visual review. The private Phase 8A backup can supply the original
-external-case hashes if that run was exported.
+The original diagnostic run covered nine filenames. The project owner confirmed
+from the archived SHA-256 records that `telur (1).jpg` and `telur.jpg` were
+byte-identical, then staged eight unique photos in Drive. Keep one copy of the
+egg photo in diagnostic intake. The build minimum counts eight distinct image
+SHA-256 hashes. The original case hashes stay in the private Phase 8A backup.
 [Check the archived hashes from Colab](../../reports/phase8a/README.md#check-the-egg-photo-hashes)
+
+## Custom annotation and intake
+
+Use the local annotation tool to prepare separate reviewed train, validation,
+and manual-only test projects. Stage the reviewed exports with B6 before sealing
+and building the candidate.
+[Windows setup, collection checklist, and Drive layout](custom_annotation.md)
 
 ## Colab run order
 

@@ -1,13 +1,16 @@
-"""Run the source adapters and stage reviewed custom test and diagnostic bundles."""
+"""Run source adapters and stage reviewed custom and diagnostic bundles."""
 
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from scripts.clean_annotations import split_pairs
 from scripts.prepare_dataset import digest
-from scripts.prepare_v2 import LICENSES, MANIFEST, box_scene, checked_boxes, image_info, rights_register, table
+from scripts.common import read_yaml
+from scripts.custom_annotation import CUSTOM_ROLES
+from scripts.prepare_v2 import (CLASSES, CONFIG, CUSTOM_REVIEW_PREFIX, LICENSES, MANIFEST, box_scene, checked_boxes,
+                                group_rows, image_info, indexed, load_new_rows, rights_register, table)
 from scripts.public_review import (acquire_draft, candidate_boxes, draft_directory, ensure_source_mutable, keyed, match_source_mapping,
                                    merge, write_table)
 from scripts.model_training import write_json
@@ -215,8 +218,10 @@ def diagnose_roboflow(work, source, extracted=None):
     return diagnosis
 
 
-def stage_custom(work, role, reviewer_receipt="", *, approve_all_test_annotations=False):
-    """Use session__filename stems and optional YOLO sidecars saved under intake."""
+def stage_custom(work, role, reviewer_receipt="", *, approve_all_test_annotations=False, admit=False):
+    """Stage a reviewed export or use the existing diagnostic and legacy test import."""
+    if role in CUSTOM_ROLES and (role != "test" or (work / "custom_test" / "intake.csv").exists()):
+        return stage_custom_bundles(work, [role], admit=admit)
     if role not in {"test", "diagnostic"}:
         raise ValueError("This helper stages only independent test and diagnostic files.")
     base = work / ("custom_test" if role == "test" else "phase8a_diagnostic")
@@ -255,6 +260,73 @@ def stage_custom(work, role, reviewer_receipt="", *, approve_all_test_annotation
             raise ValueError("Record the individual test review receipt and custom source rights before admission.")
         merge(work / "inputs.csv", MANIFEST, "id", rows)
     return len(rows)
+
+
+def stage_custom_bundles(work, roles, *, admit=False):
+    """Validate local exports and report cross-role grouping before appending their intake rows."""
+    if not roles or len(set(roles)) != len(roles) or set(roles) - set(CUSTOM_ROLES):
+        raise ValueError("Choose distinct custom roles from train, val and test.")
+    staged = []
+    for role in roles:
+        base = f"custom_{role}"
+        rows = table(work / base / "intake.csv", MANIFEST)
+        if not rows:
+            raise ValueError(f"No reviewed photos in {base}/intake.csv")
+        for row in rows:
+            if (row["role"] != role or row["source"] != "custom" or row["lineage"] != "original"
+                    or not row["image"].startswith(f"{base}/images/") or not row["label"].startswith(f"{base}/labels/")
+                    or not row["annotation_review"].startswith(CUSTOM_REVIEW_PREFIX)):
+                raise ValueError(f"Expected an individually reviewed {role} export in {base}: {row['id']}")
+        staged.extend(rows)
+
+    manifest = work / "inputs.csv"
+    existing = indexed(table(manifest, MANIFEST), "id") if manifest.exists() else {}
+    pending = indexed(staged, "id")
+    for row in staged:
+        if row["id"] in existing and existing[row["id"]] != row:
+            raise ValueError(f"Custom export conflicts with existing intake for {row['id']}")
+    rights = rights_register(work / "licenses.csv")
+    config = read_yaml(CONFIG)
+    loaded = load_new_rows(work, (existing | pending).values(), rights)
+    groups = group_rows(loaded, config["near_threshold"])
+    issues, stats = [], {}
+    for group in groups:
+        selected = [row for row in group if row["id"] in pending]
+        if not selected:
+            continue
+        roles_in_group = {row["role"] for row in group}
+        hashes = Counter(row["sha256"] for row in group)
+        if len(roles_in_group) > 1 or any(hashes[row["sha256"]] > 1 for row in selected):
+            issues.append(dict(group=selected[0]["group"], roles=sorted(roles_in_group),
+                               ids=sorted(row["id"] for row in group), evidence=selected[0]["reasons"],
+                               exact_duplicate=any(hashes[row["sha256"]] > 1 for row in selected)))
+    targets = config["collection_targets"]
+    minimum = dict(train=targets["minority_training_groups"], val=targets["validation_groups_per_class"],
+                   test=targets["test_groups_per_class"])
+    for role in roles:
+        selected = [row for row in loaded if row["id"] in pending and row["role"] == role]
+        boxes = Counter(box[0] for row in selected for box in row["boxes"])
+        class_groups = defaultdict(set)
+        for row in selected:
+            for box in row["boxes"]:
+                class_groups[box[0]].add(row["group"])
+        stats[role] = dict(images=len(selected), independent_groups=len({row["group"] for row in selected}),
+                           class_boxes={name: boxes[i] for i, name in enumerate(CLASSES)},
+                           class_groups={name: len(class_groups[i]) for i, name in enumerate(CLASSES)},
+                           groups_per_class_goal=minimum[role],
+                           below_goal=[name for i, name in enumerate(CLASSES) if len(class_groups[i]) < minimum[role]])
+        if role == "test":
+            stats[role]["image_goal"] = targets["independent_test"]
+    added = len(pending.keys() - existing.keys()) if admit and not issues else 0
+    report = dict(custom_exports=stats, leakage_conflicts=issues, admitted_rows=added,
+                  scope="Custom exports grouped against current intake. Stage E checks approved V1 overlap and final coverage.")
+    report_path = work / ("custom_staging_" + "_".join(sorted(roles)) + ".json")
+    if admit and not issues:
+        merge(manifest, MANIFEST, "id", staged)
+    write_json(report_path, report)
+    if admit and issues:
+        raise ValueError(f"Custom admission stopped on duplicate or cross-role overlap. See {report_path.name}.")
+    return report
 
 
 def register_custom_rights(work, values):

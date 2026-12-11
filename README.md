@@ -597,7 +597,7 @@ The [Phase 8B.1 guide](docs/phase8b/public_acquisition.md) lists verified Univer
 releases and the COCO and Open Images adapters. Use stages B1–B4 in
 [the V2 Colab notebook](notebooks/06_dataset_improvement_v2.ipynb) to acquire
 reviewed releases, generate drafts, review source/class contact sheets, and
-stage custom test and diagnostic images. Sampled public batches enter training
+reserve diagnostic images. Sampled public batches enter training
 only. Stage D still seals the independent evaluation set before any V2 build.
 
 ### Phase 8B.2 targeted expansion
@@ -607,3 +607,9 @@ the exact source IDs, release evidence, and Colab run order. The notebook
 adds a read-only diagnosis for the cached egg export and preserves previously
 accepted intake during incremental acquisition. Changed review fingerprints
 are reported with the affected batch IDs and prior decisions.
+
+### Phase 8B.3 custom annotation
+
+Use the local editor for reviewed training and validation photos and a separate
+manual-only project for independent test. Stage the exported roles in Colab B6
+to check group coverage and leakage before admission. [Collection checklist, Windows setup, and Drive layout](docs/phase8b/custom_annotation.md)

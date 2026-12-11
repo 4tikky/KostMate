@@ -9,12 +9,14 @@ import yaml
 from PIL import Image
 
 from scripts.common import write_csv
+from scripts.custom_annotation import AnnotationProject
 from scripts.model_training import write_json
 from scripts.prepare_dataset import MANIFEST as V1_FIELDS, approval_digest, digest
 from scripts.prepare_v2 import (CLASSES, CONFIG, LICENSES, MANIFEST, PUBLIC_EXCLUSIONS, PUBLIC_EXCLUSIONS_FILE,
                                 build, deterministic_json, development_digest, group_rows, load_new, read_yaml,
                                 register_public_training_exclusion, rights_register, table, test_seal, verify_bundle)
 from scripts.v2_acquisition import coco_drafts
+from scripts.public_workflow import stage_custom, stage_custom_bundles
 
 
 class Phase8BTest(unittest.TestCase):
@@ -232,6 +234,66 @@ class Phase8BTest(unittest.TestCase):
         write_csv(self.staging / PUBLIC_EXCLUSIONS_FILE, PUBLIC_EXCLUSIONS, [dict(record, sha256="0" * 64)])
         with self.assertRaisesRegex(ValueError, "does not match its admitted intake row"):
             self.build(self.seal())
+
+    def custom_export(self, role, seed, *, session=None, product=""):
+        photo = self.base / f"new-{role}.png"
+        self.picture(photo, seed)
+        project = AnnotationProject(self.base / f"project-{role}", role)
+        project.import_images([photo])
+        project.update(0, boxes=[[3, .1, .2, .5, .6]],
+                       metadata=dict(capture_session=session or f"session-{role}", original_id=f"original-{role}",
+                                     product_groups=product, rights_ref=f"internal:consent-{role}"))
+        project.review(0, "fixture reviewer", reviewed_on="2026-12-11", confirmed=True)
+        return project.export(self.staging)
+
+    def test_custom_staging_preserves_public_and_diagnostic_rows_through_sealed_build(self):
+        args, (_, _, public_receipt, _, _) = self.admitted_milk()
+        register_public_training_exclusion(self.staging, **args)
+        protected = (public_receipt, self.rights, self.staging / PUBLIC_EXCLUSIONS_FILE)
+        initial_files = {path: path.read_bytes() for path in protected}
+        initial_rows = table(self.manifest, MANIFEST)
+        manifests = {role: self.custom_export(role, seed) for role, seed in (("train", 81), ("val", 82), ("test", 83))}
+        preview = stage_custom_bundles(self.staging, ["train", "val"])
+        self.assertEqual(preview["admitted_rows"], 0)
+        self.assertEqual(preview["custom_exports"]["val"]["class_groups"]["egg"], 1)
+        self.assertIn("egg", preview["custom_exports"]["val"]["below_goal"])
+        self.assertEqual(table(self.manifest, MANIFEST), initial_rows)
+        self.assertEqual(stage_custom_bundles(self.staging, ["train", "val"], admit=True)["admitted_rows"], 2)
+        self.assertEqual(stage_custom(self.staging, "test", admit=True)["admitted_rows"], 1)
+        self.assertEqual(stage_custom(self.staging, "test", admit=True)["admitted_rows"], 0)
+        self.assertTrue(all(row in table(self.manifest, MANIFEST) for row in initial_rows))
+
+        sha = self.seal()
+        receipt, dest = self.build(sha)
+        for role, export in manifests.items():
+            folder = dest / ("locked_evaluation" if role == "test" else "development")
+            row, = table(export / "intake.csv", MANIFEST)
+            result = {item["id"]: item["split"] for item in table(folder / "dataset_manifest.csv", ("id", "split"))}
+            self.assertEqual(result[row["id"]], role)
+            proof, = (folder / export.name / "reviews").glob("*.json")
+            self.assertIn(proof.name, row["annotation_review"])
+        self.assertFalse((dest / "development/custom_test").exists())
+        self.assertEqual({path: path.read_bytes() for path in protected}, initial_files)
+        self.assertEqual(verify_bundle(dest, sha), receipt)
+
+        test_label, = (manifests["test"] / "labels").glob("*.txt")
+        test_label.write_text("3 .5 .5 .4 .4\n")
+        with self.assertRaisesRegex(ValueError, "Individual review receipt or reviewed files changed"):
+            self.seal()
+
+    def test_custom_preflight_blocks_exact_duplicates_and_cross_role_groups(self):
+        self.custom_export("train", 88, product="shared-tube")
+        self.custom_export("val", 89, product="shared-tube")
+        self.custom_export("test", 88)
+        prior = self.manifest.read_bytes()
+        result = stage_custom_bundles(self.staging, ["train", "val", "test"])
+        conflict, = result["leakage_conflicts"]
+        self.assertEqual(conflict["roles"], ["test", "train", "val"])
+        self.assertTrue(conflict["exact_duplicate"])
+        self.assertIn("product_instance", conflict["evidence"])
+        with self.assertRaisesRegex(ValueError, "admission stopped"):
+            stage_custom_bundles(self.staging, ["train", "val", "test"], admit=True)
+        self.assertEqual(self.manifest.read_bytes(), prior)
 
     def test_test_lineage_and_exact_overlap_fail_closed(self):
         sha = self.seal()

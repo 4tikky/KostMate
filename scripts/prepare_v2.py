@@ -129,6 +129,35 @@ def verify_public_admission(root, row, receipts):
         raise ValueError(f"Public image or labels changed since review: {row['id']}")
 
 
+CUSTOM_REVIEW_PREFIX = "custom_review:"
+CUSTOM_REVIEW_BOUND = ("id", "role", "sha256", "label_sha256", "lineage", "capture_session", "original_id",
+                       "product_groups", "rights_ref")
+
+
+def has_custom_review(row):
+    return (row["annotation_review"].startswith(CUSTOM_REVIEW_PREFIX)
+            or row["id"].startswith(("custom-train-", "custom-val-", "custom-test-")))
+
+
+def verify_custom_review(root, row):
+    reference = row["annotation_review"].removeprefix(CUSTOM_REVIEW_PREFIX)
+    role = row["role"]
+    token = re.fullmatch(rf"custom_{re.escape(role)}/reviews/([0-9a-f]{{64}})\.json", reference)
+    if (not row["annotation_review"].startswith(CUSTOM_REVIEW_PREFIX) or row["source"] != "custom"
+            or role not in {"train", "val", "test"} or not token):
+        raise ValueError(f"Invalid individual review reference for {row['id']}")
+    path = inside(root, reference)
+    record = json.loads(path.read_text(encoding="utf-8"))
+    if (digest(path) != token[1] or any(record.get(key) != row[key] for key in CUSTOM_REVIEW_BOUND)
+            or record.get("schema") != 1 or record.get("decision") != "reviewed_complete"
+            or not record.get("reviewer", "").strip() or not row["rights_ref"].strip()
+            or record.get("method") not in {"manual", "v1_assisted"}
+            or (role == "test" and record["method"] != "manual")):
+        raise ValueError(f"Individual review receipt or reviewed files changed for {row['id']}")
+    date.fromisoformat(record["reviewed_on"])
+    return reference
+
+
 def public_exclusions(path):
     try:
         records = indexed(table(path, PUBLIC_EXCLUSIONS), "id")
@@ -197,9 +226,13 @@ def apply_public_exclusions(rows, exclusions):
 
 
 def load_new(root, manifest_path, rights, only_test=False):
+    return load_new_rows(root, table(manifest_path, MANIFEST), rights, only_test=only_test)
+
+
+def load_new_rows(root, intake, rights, *, only_test=False):
     records = []
     receipts = {}
-    manifest = indexed(table(manifest_path, MANIFEST), "id")
+    manifest = indexed((dict(row) for row in intake), "id")
     for row in sorted(manifest.values(), key=lambda item: item["id"]):
         role = row["role"]
         if role not in ROLES or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}", row["id"]):
@@ -234,6 +267,8 @@ def load_new(root, manifest_path, rights, only_test=False):
                    split=role, baseline_group="", excluded="")
         if row["annotation_review"].startswith("public_batch:"):
             verify_public_admission(root, row, receipts)
+        if has_custom_review(row):
+            verify_custom_review(root, row)
         records.append(row)
     return records
 
@@ -528,6 +563,8 @@ def report(folder, rows, kept, config, public_exclusion_audit):
 def development_digest(folder):
     dataset = [digest(folder / name) for name in ("data.yaml", "dataset_manifest.csv", "licenses.csv")]
     dataset.extend(f"{p.name}:{digest(p)}" for p in sorted((folder / "public_review").glob("admission-*.json")))
+    dataset.extend(f"{p.relative_to(folder).as_posix()}:{digest(p)}"
+                   for p in sorted(folder.glob("custom_*/reviews/*.json")))
     exclusions = folder / PUBLIC_EXCLUSIONS_FILE
     if exclusions.exists():
         dataset.append(f"{exclusions.name}:{digest(exclusions)}")
@@ -583,6 +620,13 @@ def build(approved, root, manifest_path, rights_path, lock_path, expected_lock, 
             target = training / reference
             target.parent.mkdir(exist_ok=True)
             shutil.copyfile(inside(root, reference), target)
+        for folder, records in ((training, develop_rows), (evaluation, test_rows)):
+            for row in records:
+                if has_custom_review(row):
+                    reference = verify_custom_review(root, row)
+                    target = folder / reference
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(root / reference, target)
         if exclusions:
             write_csv(training / PUBLIC_EXCLUSIONS_FILE, PUBLIC_EXCLUSIONS, exclusions.values())
         write_csv(training / "licenses.csv", LICENSES, [rights[source] for source in sorted({row["source"] for row in develop_rows})])
@@ -628,6 +672,8 @@ def verify_bundle(candidate, expected_test):
                 raise ValueError("Unexpected output file or split.")
             if split == "test" and any(row[key] != locked[row["id"]][key] for key in SEAL_FIELDS):
                 raise ValueError(f"Sealed test row changed: {row['id']}")
+            if has_custom_review(row):
+                verify_custom_review(folder, row)
             if seen_groups.setdefault(row["group"], split) != split or seen_hashes.setdefault(row["sha256"], split) != split:
                 raise ValueError("Exported dataset has cross-split group or image overlap.")
             for part, filename, checksum in (("images", name, row["sha256"]),

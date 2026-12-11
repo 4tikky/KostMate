@@ -125,19 +125,9 @@ to be checked in the notebook run.
 6. Put the eight unique **original** Phase 8A photos in
    `intake/phase8a_diagnostic/images` or place a ZIP containing that
    `images/` layout in `phase8b/phase8a_diagnostic.zip` and enable its
-   extractor in B4. For independent test photos, annotate with a trusted
-   tool such as a private CVAT instance, using the
-   [frozen class order](collection_and_annotations.md#frozen-annotation-vocabulary).
-   Save paired YOLO files under `intake/custom_test/images` and
-   `intake/custom_test/labels`, or use a ZIP with those inner folders.
-   Name photos `session__photo.jpg` and labels `session__photo.txt`.
-   A small optional `custom_test/session_products.csv` with columns
-   `session,product_groups` associates whole sessions with known shared
-   physical products. Use matching session and product IDs in development
-   records when applicable. Register custom consent once, complete individual
-   test review and supply the review receipt in B4. This generates the
-   intake rows without per-image CSV editing. Only intentionally reviewed
-   negatives can have empty labels.
+   extractor in B4. Use B6 for hash-bound individual reviews and staging
+   of custom train, validation and independent test exports.
+   [Custom annotation workflow](custom_annotation.md)
 7. Run D to seal the independent test images. Record the digest separately
    and use it in E. The builder checks overlap across V1, accepted public,
    custom development, diagnostics, and the sealed test. Run F to keep
