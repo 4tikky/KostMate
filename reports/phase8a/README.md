@@ -148,6 +148,34 @@ Prioritize the diagnostic gate, then D and E. Run B only after the data review
 confirms actionable supervision gaps. Consider C after a controlled YOLO26n
 comparison. Keep baseline V1 available for every comparison.
 
+## Check the egg photo hashes
+
+The project owner identified `telur (1).jpg` and `telur.jpg` as two filenames
+for the same photo. The private Phase 8A backup can establish whether they
+were byte-identical. After mounting Drive in Colab, run this read-only check.
+If the hashes differ, compare the original images visually because a JPEG
+can be re-encoded without changing which photo it shows.
+
+```python
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+backup = Path("/content/drive/MyDrive/KostMate/phase3/diagnostics/baseline-20261210T050311Z")
+egg_filenames = {"telur (1).jpg", "telur.jpg"}
+found_pair = False
+for archive in sorted(backup.rglob("diagnostics.zip")):
+    with ZipFile(archive) as exported:
+        report = json.loads(exported.read("parity/diagnostics.json"))
+    hashes = {case["file"]: case["sha256"] for case in report["manifest"]["cases"]
+              if case["cohort"] == "external" and case["file"] in egg_filenames}
+    if hashes.keys() == egg_filenames:
+        found_pair = True
+        print(archive, hashes, "Byte-identical" if len(set(hashes.values())) == 1 else "Different SHA-256")
+if not found_pair:
+    print("No archived Phase 8A run contained both filenames.")
+```
+
 ## Run the full diagnostic
 
 1. Open [05_model_diagnostics.ipynb](../../notebooks/05_model_diagnostics.ipynb)

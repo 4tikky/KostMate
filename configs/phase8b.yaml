@@ -1,7 +1,8 @@
 seed: 26
 validation_fraction: 0.20
 near_threshold: 5
-expected_diagnostic_images: 9
+# Nine Phase 8A filenames represented eight photos after the egg duplicate was identified.
+expected_diagnostic_images: 8
 collection_targets:
   single: 120
   same_category: 30

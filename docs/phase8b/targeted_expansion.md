@@ -104,7 +104,7 @@ have separate source IDs and do not retry or overwrite that release.
 4. Use **B4** with `apply_public = True` to append newly cleared training
    rows. Check `previous_intake_preserved`, `converted_to_train_intake` and
    `held_for_overlap_review`. The optional exclusion IDs affect pending
-   additions only. Keep the nine Phase 8A diagnostic images, the existing
+   additions only. Keep the eight unique Phase 8A diagnostic photos, the existing
    test seal, and approved V1 unchanged. Resume **C–F** when a verified
    V2 candidate is needed and stop before training.
 

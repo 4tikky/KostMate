@@ -127,6 +127,34 @@ class Phase8BTest(unittest.TestCase):
             self.build(sha)
         self.assertFalse((self.base / "v2").exists())
 
+    def test_build_requires_eight_unique_diagnostics_and_holds_them_out(self):
+        self.config["expected_diagnostic_images"] = read_yaml(CONFIG)["expected_diagnostic_images"]
+        self.assertEqual(self.config["expected_diagnostic_images"], 8)
+        diagnostics = [self.add(f"diagnostic-{index}", 30 + index, "diagnostic") for index in range(6)]
+        duplicates = [self.add(f"diagnostic-copy-{index}", 30, "diagnostic") for index in range(2)]
+        self.save()
+        sha = self.seal()
+        with self.assertRaisesRegex(ValueError, "at least 8 unique.*Found 7 distinct"):
+            self.build(sha)
+
+        self.roles = [row for row in self.roles if row not in duplicates]
+        last = self.add("eighth-diagnostic", 44, "diagnostic")
+        training_copy = self.add("eighth-diagnostic-in-train", 44, "train")
+        self.save()
+        _, dest = self.build(sha)
+        exclusions = {row["id"]: row["excluded"] for row in table(dest / "reports/exclusions.csv", ("id", "excluded"))}
+        for row in [self.roles[3], *diagnostics, last]:
+            self.assertEqual(exclusions[row["id"]], "diagnostic")
+        self.assertEqual(exclusions[training_copy["id"]], "overlaps_reserved_diagnostic_or_v1_eval")
+        self.assertNotIn(training_copy["id"], {row["id"] for row in table(dest / "development/dataset_manifest.csv", ("id",))})
+        verify_bundle(dest, sha)
+
+        self.roles.remove(training_copy)
+        self.save()
+        self.picture(self.staging / "holdout.png", 44)
+        with self.assertRaisesRegex(ValueError, "Locked test group"):
+            self.build(self.seal(), output="holdout-overlap")
+
     def admitted_milk(self):
         image_id = "rf_milk_v1-4d446e264a057d90dccb"
         rights = table(self.rights, LICENSES)

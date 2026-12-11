@@ -549,8 +549,10 @@ def build(approved, root, manifest_path, rights_path, lock_path, expected_lock, 
     rights = rights_register(rights_path)
     new = load_new(root, manifest_path, rights)
     expected_count = config["expected_diagnostic_images"]
-    if len({row["sha256"] for row in new if row["role"] == "diagnostic"}) < expected_count:
-        raise ValueError(f"Stage at least {expected_count} previously inspected diagnostic images for exclusion checks.")
+    diagnostic_count = len({row["sha256"] for row in new if row["role"] == "diagnostic"})
+    if diagnostic_count < expected_count:
+        raise ValueError(f"Stage at least {expected_count} unique previously inspected diagnostic images for "
+                         f"exclusion checks. Found {diagnostic_count} distinct SHA-256 hashes.")
     seal = test_seal(new, rights)
     recorded = json.loads(lock_path.read_text(encoding="utf-8"))
     if recorded != seal or expected_lock != seal["sha256"]:

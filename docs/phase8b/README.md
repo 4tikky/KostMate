@@ -3,7 +3,7 @@
 ## Evidence for the V2 plan
 
 The project owner reported Phase 8A agreement across PyTorch, Python ORT and
-Chromium WASM on 48 validation and nine external images covering all twelve
+Chromium WASM on 48 validation images and nine external file entries covering all twelve
 classes. At 0.10, 0.15, 0.25 and 0.50, the reported matches were 94, 91, 84
 and 71 with zero unmatched. All three backends reproduced the external
 apple, milk, egg and mixed-scene failures. Examples include apple →
@@ -128,7 +128,7 @@ in leakage checks. Do not reuse the annotation license as the image license.
   Development groups connected to old diagnostic or baseline evaluation
   photos are excluded. An explicitly requested val collision stops the build.
   Near candidates are conservative and may include false matches.
-- Register the nine diagnostic photos before building. Keep them outside
+- Register the eight unique Phase 8A diagnostic photos before building. Keep them outside
   development and independent test. Record the sealed SHA-256 separately.
   The test seal includes image and label bytes by hash, source rights,
   reviewed annotations and group metadata. The build requires the same
@@ -140,13 +140,24 @@ in leakage checks. Do not reuse the annotation license as the image license.
   negative remains an empty YOLO annotation. Build adds no augmentation.
   Training-only transforms are specified as future experiment settings.
 
+### Phase 8A diagnostic deduplication
+
+The original diagnostic run covered nine filenames. The project owner visually
+identified `telur (1).jpg` and `telur.jpg` as the same egg photo and staged eight
+unique photos in Drive. The build minimum counts eight distinct image SHA-256
+hashes. Keep one copy of the egg photo in the diagnostic intake. The repository
+contains synthetic fixture results. The correction relies on the owner's
+visual review. The private Phase 8A backup can supply the original
+external-case hashes if that run was exported.
+[Check the archived hashes from Colab](../../reports/phase8a/README.md#check-the-egg-photo-hashes)
+
 ## Colab run order
 
 Open [06_dataset_improvement_v2.ipynb](../../notebooks/06_dataset_improvement_v2.ipynb) in a
 CPU Colab runtime. Mount Drive with the approved Phase 2B snapshot. Use the
 candidate inventory to verify rights, then collect and annotate the first batch.
 Stage the originals and ledgers under `MyDrive/KostMate/phase8b/intake`.
-Copy the nine Phase 8A photos into intake as diagnostic rows. Prepare a
+Stage the eight unique Phase 8A photos in intake as diagnostic rows. Prepare a
 separate capture set for test, have the custodian freeze and record its
 digest, build the candidate with that digest, and review reports. Back up
 development and locked-test folders separately. Resolve coverage gaps

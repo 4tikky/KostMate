@@ -122,7 +122,7 @@ to be checked in the notebook run.
    public work in Drive for backups. Include V1 license approvals in C
    using its draft source records and per-source `reviewed_v1_sources`
    where needed.
-6. Put the nine **original** Phase 8A photos in
+6. Put the eight unique **original** Phase 8A photos in
    `intake/phase8a_diagnostic/images` or place a ZIP containing that
    `images/` layout in `phase8b/phase8a_diagnostic.zip` and enable its
    extractor in B4. For independent test photos, annotate with a trusted
