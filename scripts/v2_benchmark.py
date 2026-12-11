@@ -165,12 +165,14 @@ def build_benchmark(approved, intake, output, *, policy=None, config=None, basel
     return receipt
 
 
-def verify_benchmark(folder, expected, *, include_test=False):
+def verify_benchmark(folder, expected, *, include_test=False, progress=None):
     receipt = json.loads((folder / "benchmark.json").read_text())
     actual = receipt.pop("sha256")
     if receipt["mode"] != MODE or actual != expected or hashlib.sha256(deterministic_json(receipt)).hexdigest() != actual:
         raise ValueError("Benchmark receipt does not match the pinned SHA-256.")
     dev, holdout, reports = (folder / part for part in ("development", "benchmark_holdout", "reports"))
+    if progress:
+        progress("Verifying frozen benchmark receipt, development manifest, rights and audit…")
     if development_digest(dev) != receipt["development_sha256"]:
         raise ValueError("Benchmark development data or its rights ledger changed.")
     if hashes(reports, AUDIT_FILES) != receipt["audit_sha256"]:
@@ -184,7 +186,7 @@ def verify_benchmark(folder, expected, *, include_test=False):
         rows = list(indexed(table(part / "dataset_manifest.csv", OUTPUT_FIELDS), "id").values())
         require_clear_rights(rows, quarantine)
         expected_files = set()
-        for row in rows:
+        for index, row in enumerate(rows, 1):
             split, filename = row["split"], row["file"]
             if (split not in splits or row["role"] != split or Path(filename).name != filename
                     or row["id"] in REQUIRED_PUBLIC_EXCLUSION_IDS or row["sha256"] in exact or row["sha256"] in excluded_hashes
@@ -197,6 +199,8 @@ def verify_benchmark(folder, expected, *, include_test=False):
                 if digest(inside(part, relative.as_posix())) != checksum:
                     raise ValueError(f"Benchmark file changed: {relative}")
                 expected_files.add(relative)
+            if progress and (index % 250 == 0 or index == len(rows)):
+                progress(f"Verified {index:,}/{len(rows):,} image and label pairs in {part.name}.")
         emitted = {path.relative_to(part) for kind in ("images", "labels") for path in (part / kind).rglob("*") if path.is_file()}
         if expected_files != emitted:
             raise ValueError("Benchmark export contains files outside its manifest.")

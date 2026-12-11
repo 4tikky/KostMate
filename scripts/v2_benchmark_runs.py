@@ -74,11 +74,11 @@ def verify_selection(path, expected, benchmark_sha256, checkpoints):
     return receipt
 
 
-def development_runtime(bundle, runtime, expected):
-    receipt = verify_benchmark(bundle, expected)
+def development_runtime(bundle, runtime, expected, *, progress=None):
+    receipt = verify_benchmark(bundle, expected, progress=progress)
     if not receipt["ready"]:
         raise ValueError("Benchmark validation or test coverage is incomplete. Review its audit before training.")
-    return copy_runtime(bundle, runtime, include_test=False)
+    return copy_runtime(bundle, runtime, include_test=False, progress=progress)
 
 
 def evaluation_runtime(bundle, runtime, expected, *, selection, selection_sha256, checkpoints):
@@ -89,7 +89,7 @@ def evaluation_runtime(bundle, runtime, expected, *, selection, selection_sha256
     return copy_runtime(bundle, runtime, include_test=True)
 
 
-def copy_runtime(bundle, runtime, *, include_test):
+def copy_runtime(bundle, runtime, *, include_test, progress=None):
     if runtime.exists() or runtime.resolve().is_relative_to(bundle.resolve()) or bundle.resolve().is_relative_to(runtime.resolve()):
         raise ValueError("Use a fresh runtime directory disjoint from the benchmark bundle.")
     runtime.parent.mkdir(parents=True, exist_ok=True)
@@ -99,7 +99,10 @@ def copy_runtime(bundle, runtime, *, include_test):
         folders = ("development", "benchmark_holdout") if include_test else ("development",)
         for name in folders:
             source = bundle / name
-            for row in table(source / "dataset_manifest.csv", OUTPUT_FIELDS):
+            rows = table(source / "dataset_manifest.csv", OUTPUT_FIELDS)
+            if progress:
+                progress(f"Preparing a local {name} runtime with {len(rows):,} image and label pairs…")
+            for index, row in enumerate(rows, 1):
                 split, filename = row["split"], row["file"]
                 for kind, leaf, checksum in (("images", filename, row["sha256"]),
                                              ("labels", Path(filename).with_suffix(".txt").name, row["label_sha256"])):
@@ -110,10 +113,14 @@ def copy_runtime(bundle, runtime, *, include_test):
                     if digest(target) != checksum:
                         raise ValueError(f"Benchmark runtime copy changed: {relative}")
                 counts[split].update(box[0] for box in checked_boxes(target))
+                if progress and (index % 250 == 0 or index == len(rows)):
+                    progress(f"Prepared {index:,}/{len(rows):,} {name} pairs.")
         data = dict(path=str(runtime.resolve()), train="images/train", val="images/val", names=NAMES, nc=len(NAMES))
         if include_test:
             data["test"] = "images/test"
         (stage / "data.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
         write_json(stage / "class_instances.json", counts)
         stage.rename(runtime)
+    if progress:
+        progress(f"Runtime ready: {runtime / 'data.yaml'}")
     return runtime / "data.yaml", counts

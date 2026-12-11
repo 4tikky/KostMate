@@ -158,12 +158,15 @@ def resume_options(model, checkpoint, data_yaml, local, config):
                 device=config["device"], batch=config["batch"], workers=config["workers"])
 
 
-def sync_experiment(local, backup):
+def sync_experiment(local, backup, *, exclude=()):
     """Atomic replacement retains the last good Drive checkpoint if a copy is interrupted."""
     for source in sorted(local.rglob("*")):
         if not source.is_file():
             continue
-        target = backup / source.relative_to(local)
+        relative = source.relative_to(local)
+        if relative.as_posix() in exclude:
+            continue
+        target = backup / relative
         if target.is_file():
             old, new = target.stat(), source.stat()
             if old.st_size == new.st_size and abs(old.st_mtime_ns - new.st_mtime_ns) < 1000:
@@ -201,7 +204,7 @@ def initialize_reports(local, config, environment, provenance, resume=False):
     return reports
 
 
-def train_experiment(yolo, logger, local, backup, checkpoint, data_yaml, config):
+def train_experiment(yolo, logger, local, backup, checkpoint, data_yaml, config, *, backup_handler=None):
     if not checkpoint and any((local / name).exists() for name in ("results.csv", "weights/last.pt", "weights/best.pt")):
         raise FileExistsError("Training artifacts already exist. Resume the run or choose a new experiment ID.")
     model = yolo(str(checkpoint or config["model"]), task="detect")
@@ -218,9 +221,13 @@ def train_experiment(yolo, logger, local, backup, checkpoint, data_yaml, config)
         if Path(trainer.save_dir).resolve() != local.resolve():
             raise RuntimeError("Ultralytics selected an unexpected output directory")
         handler.flush()
-        sync_experiment(local, backup)
+        if backup_handler is None:
+            sync_experiment(local, backup)
+        else:
+            backup_handler(local, backup, "checkpoint")
 
-    for event in ("on_model_save", "on_train_end"):
+    events = ("on_model_save", "on_train_end") if backup_handler is None else ("on_model_save",)
+    for event in events:
         model.add_callback(event, backup_checkpoint)
     started = time.monotonic()
     status = "interrupted_or_failed"
@@ -240,7 +247,10 @@ def train_experiment(yolo, logger, local, backup, checkpoint, data_yaml, config)
         handler.flush()
         logger.removeHandler(handler)
         handler.close()
-        sync_experiment(local, backup)
+        if backup_handler is None:
+            sync_experiment(local, backup)
+        else:
+            backup_handler(local, backup, status)
     return local / "weights/best.pt"
 
 

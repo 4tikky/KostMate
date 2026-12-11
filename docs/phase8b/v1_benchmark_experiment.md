@@ -83,3 +83,66 @@ must come from the new audit of the private assets.
 
 All notebook execution switches default to off. No training was performed
 while implementing the notebook, and no production checkpoint is replaced.
+
+## Resume the interrupted YOLO26n run
+
+Use the existing run `v2-v1-benchmark-02-historical` and its recorded benchmark
+SHA-256 `f19a2394aaa257d7f367ddcf0bd9cf8e25cf1c30c10bc2b21f78950cb42ca82e`.
+The reported audit retained 4,204 training, 887 validation, and 818 benchmark test
+images. The Drive run `phase8b/benchmark_experiments/v2-v1-benchmark-02-historical/v2n_finetuned`
+reported 12 completed rows, with `last.pt`, `best.pt` and the periodic
+`epoch0.pt`, `epoch5.pt` and `epoch10.pt` checkpoints. The target remains 100 epochs.
+
+### Inspect now on a CPU runtime
+
+1. Open the latest [notebook 07](../../notebooks/07_v2_benchmark_experiment.ipynb).
+   Update an existing clean checkout to `main` if Stage A reports it is stale.
+   Run **A**. It mounts Drive and locates the existing bundle. Skip **B**.
+2. In the first **C** code cell, set `run_cpu_inspection = True` and run it.
+   Leave the original benchmark name and digest in place. Inspection reads
+   your trusted checkpoint on CPU. It checks archive integrity, checkpoint
+   version, optimizer and EMA state, original configuration, experiment name,
+   and the matching `results.csv` prefix. It prints the selected checkpoint,
+   its SHA-256, the saved epoch and the next human-numbered epoch. Keep the
+   optional `expected_last_pt_sha256` blank unless you already recorded a
+   trusted `last.pt` hash. A valid `last.pt` at index 11 resumes at epoch 13.
+   Inspection leaves the source files and benchmark untouched.
+
+### Resume when a GPU is available
+
+Run **A** and the first **C** code cell in the GPU runtime. Then enable both
+`run_training` and `resume_training` in the second **C** code cell. The resume
+verifies the existing benchmark's development receipt and copies only train
+and validation, with progress every 250 image/label pairs. It uses the original
+saved configuration, optimizer, learning-rate schedule, scaler and early-stopping
+state when present. The original `results.csv` is copied. If `last.pt` is
+unusable, select the latest valid optimizer checkpoint whose epoch is supported
+by the CSV. Any rolled-back CSV rows are retained as a separate pre-resume
+history copy. The original Drive experiment remains intact.
+
+The notebook saves each newly completed epoch under the same benchmark run in
+`resume_backups/v2n_finetuned/<attempt>`. The source backup stays read-only. A
+failed step leaves the previous verified recovery checkpoint available. Native
+Ultralytics may strip optimizer state locally at the end. The recovery backup
+keeps the last optimizer-backed `last.pt` from the epoch callback. After a second
+interruption, use the latest validated recovery folder as `resume_source_override`.
+For future validation, point `completed_yolo26n_resume` at the finished recovery
+folder. Steps D and E remain optional and disabled during resume.
+
+### Optional private Kaggle GPU
+
+1. Create a **private** Kaggle Dataset with the existing bundle's
+   `benchmark.json`, `development/`, and `reports/`, preserving their layout under
+   `bundle/`. Leave out `benchmark_holdout/` and any other evaluation images.
+   Attach a second **private** Kaggle Dataset with a complete copy of the saved
+   `v2n_finetuned/` experiment, including weights, reports and `results.csv`.
+2. Open notebook 07 in a private Kaggle Notebook with a GPU accelerator.
+   In A set `use_kaggle = True` and point `kaggle_bundle` and
+   `kaggle_checkpoint_backup` at the mounted private input folders. Use the pinned
+   dependencies from the repository. The checkout and dependency installation
+   need network access unless you supply them in your environment.
+3. Run **A**, skip **B**, and follow the same two **C** cells. Source mounts under
+   `/kaggle/input` remain read-only. The notebook writes the recovery to
+   `/kaggle/working/KostMate-private/phase8b/benchmark_experiments/<run>/resume_backups/`.
+   Save or download that recovery folder privately before discarding the runtime.
+   Reattach it as a private checkpoint input on the next attempt if needed.
