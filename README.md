@@ -619,5 +619,6 @@ to check group coverage and leakage before admission. [Collection checklist, Win
 Use Colab C1–C2 for targeted Commons, Openverse and optional Flickr discovery,
 publisher URL import, and class-specific review sheets. Optional CLIP ranking is
 limited to development. Export separate role selections for the local editor.
+C1b imports existing Drive originals and checks provenance before C2 selection.
 B6 checks the annotated exports against V1 and current intake.
 [External photo acquisition guide](docs/phase8b/external_acquisition.md)

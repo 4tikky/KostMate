@@ -650,6 +650,8 @@ def write_acquisition_reports(folder, catalog, audit, issues, transfers, referen
 
 def package_selection(folder, output, decisions, *, reviewer, reviewed_on, groups=None):
     """Accept explicit photo IDs after visual and publisher-page review and create private role packages."""
+    from scripts.external_drive_import import eligible_drive_candidates
+
     if not reviewer.strip():
         raise ValueError("Identify the visual and rights reviewer.")
     checked_on = date.fromisoformat(reviewed_on).isoformat()
@@ -661,9 +663,11 @@ def package_selection(folder, output, decisions, *, reviewer, reviewed_on, group
         raise ValueError("Independent test photos must come from a separate manual-only test pool.")
     groups = groups or {}
     rejected = read_json_or(folder / "rejected_candidates.json", {})
-    catalog = {row["source_id"]: row for row in json.loads((folder / "catalog.json").read_text(encoding="utf-8"))}
+    catalog = {row["source_id"]: row for row in read_json_or(folder / "catalog.json", [])}
+    if mode == "development":
+        catalog.update(eligible_drive_candidates(folder))
     selected, packages = [], defaultdict(list)
-    assigned = set()
+    assigned, publisher_ids = set(), set()
     for role, identifiers in decisions.items():
         for identifier in identifiers:
             candidate = catalog.get(identifier, {})
@@ -671,13 +675,18 @@ def package_selection(folder, output, decisions, *, reviewer, reviewed_on, group
                 raise ValueError(f"Select each eligible candidate at most once: {identifier}")
             if role == "test" and candidate.get("semantic"):
                 raise ValueError(f"Independent test photo was model-ranked: {identifier}")
+            if candidate["source_id"] in publisher_ids:
+                raise ValueError(f"Choose only one entry per publisher photo: {candidate['source_id']}")
             assigned.add(identifier)
+            publisher_ids.add(candidate["source_id"])
             override = groups.get(identifier, {})
             if set(override) - {"capture_session", "product_groups", "source_series"}:
                 raise ValueError(f"Unknown group field for {identifier}")
             record = {key: candidate[key] for key in (*PROVENANCE_FIELDS, "mime")}
             record.update(description=candidate.get("description", ""),
                           publisher_categories=candidate.get("publisher_categories", []))
+            if "drive_review" in candidate:
+                record["drive_review"] = candidate["drive_review"]
             record.update(rights_reviewer=reviewer.strip(), rights_reviewed_on=checked_on,
                           rights_decision="confirmed", source_series=override.get("source_series", "").strip())
             if candidate.get("publisher_sha1"):
