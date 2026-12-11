@@ -1,3 +1,4 @@
+import hashlib
 import json
 import random
 import tempfile
@@ -10,8 +11,9 @@ from PIL import Image
 from scripts.common import write_csv
 from scripts.model_training import write_json
 from scripts.prepare_dataset import MANIFEST as V1_FIELDS, approval_digest, digest
-from scripts.prepare_v2 import (CLASSES, CONFIG, LICENSES, MANIFEST, build, group_rows, load_new,
-                                read_yaml, rights_register, table, test_seal, verify_bundle)
+from scripts.prepare_v2 import (CLASSES, CONFIG, LICENSES, MANIFEST, PUBLIC_EXCLUSIONS, PUBLIC_EXCLUSIONS_FILE,
+                                build, deterministic_json, development_digest, group_rows, load_new, read_yaml,
+                                register_public_training_exclusion, rights_register, table, test_seal, verify_bundle)
 from scripts.v2_acquisition import coco_drafts
 
 
@@ -124,6 +126,84 @@ class Phase8BTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Locked test"):
             self.build(sha)
         self.assertFalse((self.base / "v2").exists())
+
+    def admitted_milk(self):
+        image_id = "rf_milk_v1-4d446e264a057d90dccb"
+        rights = table(self.rights, LICENSES)
+        write_csv(self.rights, LICENSES, [*rights, dict(rights[-1], source="rf_milk_v1")])
+        row = self.add(image_id, 51, "train", source="rf_milk_v1", annotation_review="public_batch:fixture")
+        image = self.staging / row["image"]
+        label = self.staging / row["label"]
+        proof = [dict(id=image_id, source=row["source"], annotation_review=row["annotation_review"],
+                      image_sha256=digest(image), label_sha256=digest(label))]
+        filename = hashlib.sha256(deterministic_json(proof)).hexdigest()
+        receipt = self.staging / "public_review" / f"admission-{filename}.json"
+        receipt.parent.mkdir()
+        write_json(receipt, proof)
+        row["rights_ref"] = f"{receipt.relative_to(self.staging)}#{image_id}"
+        self.save()
+        args = dict(image_id=image_id, source=row["source"], reviewer="fixture reviewer", reviewed_on="2026-12-11",
+                    reason="Stock photo watermark; image-level usage rights could not be verified.")
+        return args, (image, label, receipt, self.manifest, self.rights)
+
+    def test_public_exclusion_preserves_intake_and_blocks_exact_copies(self):
+        args, sources = self.admitted_milk()
+        self.add("same-image-different-source", 51, "train")
+        self.add("other-milk", 52, "train", source="rf_milk_v1", rights_ref="fixture evidence")
+        self.save()
+        before = [path.read_bytes() for path in sources]
+        sha = self.seal()
+        with self.assertRaisesRegex(ValueError, "Register the required public training exclusion"):
+            self.build(sha)
+        record = register_public_training_exclusion(self.staging, **args)
+        register = self.staging / PUBLIC_EXCLUSIONS_FILE
+        self.assertEqual(table(register, PUBLIC_EXCLUSIONS), [record])
+        self.assertEqual(record["sha256"], digest(sources[0]))
+        register_before = register.read_bytes()
+        self.assertEqual(register_public_training_exclusion(self.staging, **args), record)
+        self.assertEqual(register.read_bytes(), register_before)
+        with self.assertRaisesRegex(ValueError, "already registered"):
+            register_public_training_exclusion(self.staging, **dict(args, reviewer="other reviewer"))
+
+        candidate_receipt, dest = self.build(sha)
+        development = dest / "development"
+        manifest = table(development / "dataset_manifest.csv", ("id", "sha256"))
+        self.assertIn("other-milk", {row["id"] for row in manifest})
+        self.assertNotIn(record["sha256"], {row["sha256"] for row in manifest})
+        self.assertFalse(list((development / "images").rglob(f"{args['image_id']}.*")))
+        self.assertFalse(list((development / "labels").rglob(f"{args['image_id']}.*")))
+        audit = table(dest / "reports" / PUBLIC_EXCLUSIONS_FILE, (*PUBLIC_EXCLUSIONS, "matched_id", "match"))
+        self.assertEqual({row["matched_id"]: row["match"] for row in audit},
+                         {args["image_id"]: "registered_id", "same-image-different-source": "exact_sha256"})
+        self.assertTrue(all(row["reason"] == args["reason"] and row["reviewer"] == args["reviewer"] for row in audit))
+        self.assertEqual(before, [path.read_bytes() for path in sources])
+        self.assertEqual(candidate_receipt, verify_bundle(dest, sha))
+        exported = development / PUBLIC_EXCLUSIONS_FILE
+        self.assertEqual(exported.read_bytes(), register_before)
+        with exported.open("a") as stream:
+            stream.write("\n")
+        with self.assertRaisesRegex(ValueError, "rights ledger changed"):
+            verify_bundle(dest, sha)
+        write_csv(exported, PUBLIC_EXCLUSIONS, [dict(record, sha256=manifest[0]["sha256"])])
+        candidate_receipt["development_sha256"] = development_digest(development)
+        write_json(dest / "candidate.json", candidate_receipt)
+        with self.assertRaisesRegex(ValueError, "Export contains a public training exclusion"):
+            verify_bundle(dest, sha)
+
+    def test_public_exclusion_rejects_missing_metadata_and_mismatched_bytes(self):
+        args, (_, label, *_) = self.admitted_milk()
+        with self.assertRaisesRegex(ValueError, "require.*reviewer"):
+            register_public_training_exclusion(self.staging, **dict(args, reviewer=" "))
+        original = label.read_bytes()
+        label.write_text("0 .5 .5 .4 .5\n")
+        with self.assertRaisesRegex(ValueError, "changed since review"):
+            register_public_training_exclusion(self.staging, **args)
+        label.write_bytes(original)
+        self.assertFalse((self.staging / PUBLIC_EXCLUSIONS_FILE).exists())
+        record = register_public_training_exclusion(self.staging, **args)
+        write_csv(self.staging / PUBLIC_EXCLUSIONS_FILE, PUBLIC_EXCLUSIONS, [dict(record, sha256="0" * 64)])
+        with self.assertRaisesRegex(ValueError, "does not match its admitted intake row"):
+            self.build(self.seal())
 
     def test_test_lineage_and_exact_overlap_fail_closed(self):
         sha = self.seal()

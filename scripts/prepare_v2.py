@@ -8,6 +8,7 @@ import re
 import shutil
 import tempfile
 from collections import Counter, defaultdict
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -36,6 +37,9 @@ MANIFEST = ("id", "source", "role", "image", "label", "capture_session", "origin
 LICENSES = ("source", "owner", "version", "license", "license_url", "attribution", "scope",
             "per_image", "reviewed_by", "reviewed_on", "evidence")
 REVIEW = ("file", "sha256", "decision", "evidence")
+PUBLIC_EXCLUSIONS_FILE = "public_training_exclusions.csv"
+PUBLIC_EXCLUSIONS = ("id", "source", "role", "sha256", "reviewer", "reviewed_on", "reason")
+REQUIRED_PUBLIC_EXCLUSION_IDS = {"rf_milk_v1-4d446e264a057d90dccb"}
 SEAL_FIELDS = ("id", "source", "image", "label", "sha256", "label_sha256", "capture_session", "original_id",
                "product_groups", "lineage", "scene", "annotation_review", "rights_ref")
 
@@ -123,6 +127,73 @@ def verify_public_admission(root, row, receipts):
     if (proof.get("source") != row["source"] or proof.get("annotation_review") != row["annotation_review"]
             or proof.get("image_sha256") != row["sha256"] or proof.get("label_sha256") != row["label_sha256"]):
         raise ValueError(f"Public image or labels changed since review: {row['id']}")
+
+
+def public_exclusions(path):
+    try:
+        records = indexed(table(path, PUBLIC_EXCLUSIONS), "id")
+    except FileNotFoundError:
+        return {}
+    for row in records.values():
+        validate_public_exclusion(row)
+    return records
+
+
+def validate_public_exclusion(row):
+    if (any(not value for value in row.values()) or row["role"] != "train"
+            or not re.fullmatch(r"[0-9a-f]{64}", row["sha256"])
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", row["reviewed_on"])):
+        raise ValueError("Public training exclusions require an ID, source, train role, SHA-256, reviewer, date and reason.")
+    date.fromisoformat(row["reviewed_on"])
+
+
+def register_public_training_exclusion(root, *, image_id, source, reviewer, reviewed_on, reason):
+    """Record a post-admission exclusion using the image and label bound to the intake receipt."""
+    row = indexed(table(root / "inputs.csv", MANIFEST), "id").get(image_id)
+    if (row is None or row["source"] != source or row["role"] != "train"
+            or not row["annotation_review"].startswith("public_batch:")):
+        raise ValueError(f"Expected an admitted public training row from {source}: {image_id}")
+    row.update(sha256=digest(inside(root, row["image"])), label_sha256=digest(inside(root, row["label"])))
+    verify_public_admission(root, row, {})
+    record = dict(id=image_id, source=source, role="train", sha256=row["sha256"],
+                  reviewer=reviewer.strip(), reviewed_on=reviewed_on.strip(), reason=reason.strip())
+    validate_public_exclusion(record)
+    path = root / PUBLIC_EXCLUSIONS_FILE
+    records = public_exclusions(path)
+    if image_id in records:
+        if records[image_id] != record:
+            raise ValueError(f"A different exclusion is already registered for {image_id}.")
+        return record
+    with tempfile.TemporaryDirectory(prefix=".public-exclusions-", dir=root) as temporary:
+        pending = Path(temporary) / path.name
+        write_csv(pending, PUBLIC_EXCLUSIONS, [*records.values(), record])
+        pending.replace(path)
+    return record
+
+
+def apply_public_exclusions(rows, exclusions):
+    intake = indexed(rows, "id")
+    pending = (REQUIRED_PUBLIC_EXCLUSION_IDS & intake.keys()) - exclusions.keys()
+    if pending:
+        raise ValueError(f"Register the required public training exclusion before building: {', '.join(sorted(pending))}")
+    by_hash = defaultdict(list)
+    for record in exclusions.values():
+        row = intake.get(record["id"])
+        if (row is None or not row["annotation_review"].startswith("public_batch:")
+                or any(row[key] != record[key] for key in ("source", "role", "sha256"))):
+            raise ValueError(f"Public exclusion does not match its admitted intake row: {record['id']}")
+        by_hash[record["sha256"]].append(record)
+    audit = []
+    for row in rows:
+        if row["sha256"] not in by_hash:
+            continue
+        if row["role"] == "test":
+            raise ValueError(f"Sealed test image matches a public training exclusion: {row['id']}")
+        row["excluded"] = "public_training_exclusion"
+        for record in by_hash[row["sha256"]]:
+            audit.append(dict(record, matched_id=row["id"], matched_source=row["source"], matched_role=row["role"],
+                              match="registered_id" if row["id"] == record["id"] else "exact_sha256"))
+    return audit
 
 
 def load_new(root, manifest_path, rights, only_test=False):
@@ -275,16 +346,18 @@ def assign(groups, config):
     val_count = 0
     val_sources = Counter()
     for members in groups:
-        roles = {row["role"] for row in members}
-        if "test" in roles and roles != {"test"}:
-            raise ValueError(f"Locked test group {members[0]['group']} overlaps roles: {sorted(roles)}")
+        all_roles = {row["role"] for row in members}
+        if "test" in all_roles and all_roles != {"test"}:
+            raise ValueError(f"Locked test group {members[0]['group']} overlaps roles: {sorted(all_roles)}")
+        roles = {row["role"] for row in members if row["excluded"] != "public_training_exclusion"
+                 or row["role"] in {"diagnostic", "legacy_eval"}}
         if {"train", "val"} <= roles and not roles & {"diagnostic", "legacy_eval"}:
             raise ValueError(f"Explicit train and validation overlap in group {members[0]['group']}")
         if "val" in roles and roles & {"diagnostic", "legacy_eval"}:
             raise ValueError(f"Explicit validation overlaps reserved images in group {members[0]['group']}")
         if roles & {"diagnostic", "legacy_eval"}:
             for row in members:
-                if row["role"] in {"development", "train"}:
+                if row["role"] in {"development", "train"} and row["excluded"] != "public_training_exclusion":
                     row["excluded"] = "overlaps_reserved_diagnostic_or_v1_eval"
             continue
         if roles == {"test"}:
@@ -375,7 +448,7 @@ def materialize(folder, rows):
               [{**{key: row[key] for key in OUTPUT_FIELDS if key != "boxes"}, "boxes": len(row["boxes"])} for row in rows])
 
 
-def report(folder, rows, kept, config):
+def report(folder, rows, kept, config, public_exclusion_audit):
     by_split = defaultdict(list)
     group_counts, source_groups = defaultdict(set), defaultdict(set)
     distribution, sources, scales, scenes = Counter(), Counter(), Counter(), Counter()
@@ -408,6 +481,8 @@ def report(folder, rows, kept, config):
         {field: row[field] if field != "excluded" else row[field] or row["role"] for field in audit_fields}
         for row in rows if row["excluded"] or row["role"] in {"diagnostic", "legacy_eval"}
     ])
+    write_csv(folder / PUBLIC_EXCLUSIONS_FILE, (*PUBLIC_EXCLUSIONS, "matched_id", "matched_source", "matched_role", "match"),
+              public_exclusion_audit)
     previews = folder / "previews"
     previews.mkdir()
     pictured = set()
@@ -438,6 +513,10 @@ def report(folder, rows, kept, config):
         "custom_development_scenes": dict(Counter(row["scene"] for row in kept
                                                    if row["source"] == "custom" and row["split"] in {"train", "val"})),
         "test_below_image_goal": len(by_split["test"]) < targets["independent_test"],
+        "public_training_exclusions": {
+            "registered_images": sum(row["match"] == "registered_id" for row in public_exclusion_audit),
+            "matched_rows": len({row["matched_id"] for row in public_exclusion_audit}),
+        },
         "leakage_check": "Passed exact SHA, mirrored dHash candidate grouping and declared lineage checks on available inputs.",
         "limitations": "Unknown lineage, visual matches missed by dHash, and incomplete V1 annotations remain possible.",
     }
@@ -449,6 +528,9 @@ def report(folder, rows, kept, config):
 def development_digest(folder):
     dataset = [digest(folder / name) for name in ("data.yaml", "dataset_manifest.csv", "licenses.csv")]
     dataset.extend(f"{p.name}:{digest(p)}" for p in sorted((folder / "public_review").glob("admission-*.json")))
+    exclusions = folder / PUBLIC_EXCLUSIONS_FILE
+    if exclusions.exists():
+        dataset.append(f"{exclusions.name}:{digest(exclusions)}")
     return hashlib.sha256("|".join(dataset).encode("utf-8")).hexdigest()
 
 
@@ -474,7 +556,8 @@ def build(approved, root, manifest_path, rights_path, lock_path, expected_lock, 
     if recorded != seal or expected_lock != seal["sha256"]:
         raise ValueError("Locked test data, annotations, rights, metadata or expected SHA-256 changed.")
     rows = load_baseline(approved, rights, review_path, baseline_spec) + new
-    indexed(rows, "id")
+    exclusions = public_exclusions(root / PUBLIC_EXCLUSIONS_FILE)
+    public_exclusion_audit = apply_public_exclusions(rows, exclusions)
     groups = group_rows(rows, config["near_threshold"])
     assign(groups, config)
     kept = select_unique(rows)
@@ -498,12 +581,14 @@ def build(approved, root, manifest_path, rights_path, lock_path, expected_lock, 
             target = training / reference
             target.parent.mkdir(exist_ok=True)
             shutil.copyfile(inside(root, reference), target)
+        if exclusions:
+            write_csv(training / PUBLIC_EXCLUSIONS_FILE, PUBLIC_EXCLUSIONS, exclusions.values())
         write_csv(training / "licenses.csv", LICENSES, [rights[source] for source in sorted({row["source"] for row in develop_rows})])
         manifest = {"train": "images/train", "val": "images/val", "names": dict(enumerate(CLASSES))}
         (training / "images/val").mkdir(exist_ok=True)
         (training / "data.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
         write_json(evaluation / "test_seal.json", seal)
-        summary = report(reports, rows, kept, config)
+        summary = report(reports, rows, kept, config, public_exclusion_audit)
         receipt = dict(baseline_dataset_sha256=baseline_spec["sha256"], development_sha256=development_digest(training),
                        test_sha256=expected_lock, config=config, review_ready=summary["ready_for_experiment_review"])
         write_json(candidate / "candidate.json", receipt)
@@ -523,6 +608,9 @@ def verify_bundle(candidate, expected_test):
         raise ValueError("Exported test seal differs from the separately recorded SHA-256.")
     if development_digest(development) != receipt["development_sha256"]:
         raise ValueError("Development manifest or rights ledger changed.")
+    exclusions = public_exclusions(development / PUBLIC_EXCLUSIONS_FILE)
+    excluded_ids = exclusions.keys() | REQUIRED_PUBLIC_EXCLUSION_IDS
+    excluded_hashes = {row["sha256"] for row in exclusions.values()}
     locked = indexed(seal["records"], "id")
     seen_groups, seen_hashes = {}, {}
     for folder, splits in ((development, {"train", "val"}), (evaluation, {"test"})):
@@ -532,6 +620,8 @@ def verify_bundle(candidate, expected_test):
             raise ValueError("Exported test manifest differs from the sealed set.")
         for row in rows.values():
             split, name = row["split"], row["file"]
+            if row["id"] in excluded_ids or row["sha256"] in excluded_hashes:
+                raise ValueError(f"Export contains a public training exclusion: {row['id']}")
             if split not in splits or Path(name).name != name:
                 raise ValueError("Unexpected output file or split.")
             if split == "test" and any(row[key] != locked[row["id"]][key] for key in SEAL_FIELDS):

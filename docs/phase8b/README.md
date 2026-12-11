@@ -68,6 +68,24 @@ exercise the workflow using synthetic images only.
    candidates on the same holdout only after choosing checkpoints and
    thresholds using validation. [Experiment design](../../configs/phase8b_experiments.yaml)
 
+## Exclude an image after public batch admission
+
+Open [the Phase 8B Colab notebook](../../notebooks/06_dataset_improvement_v2.ipynb).
+Run Stage A to mount Drive, then run **B5** with the actual reviewer's name or ID
+and the date of visual review. The cell registers `rf_milk_v1-4d446e264a057d90dccb`
+for its stock photo watermark and unverified image-level usage rights. It derives
+the SHA-256 from the admitted file and verifies both image and label against the
+original receipt. It saves the record in `phase8b/intake/public_training_exclusions.csv`
+on Drive. Identical reruns leave the register intact.
+
+Run Stage E with the approved V1 and the existing independent test seal to build
+a fresh candidate. Stage E requires the exclusion record whenever the identified
+milk image is in intake. It also excludes exact SHA-256 copies from development.
+The original intake files, admission receipt and rights records remain available
+for audit. `reports/public_training_exclusions.csv` lists the decision and matched
+rows, and the candidate development digest covers the exported register. Use the
+fresh candidate if an earlier build preceded the exclusion.
+
 ## Intake manifest
 
 Use [inputs.template.csv](inputs.template.csv), [licenses.template.csv](licenses.template.csv),
