@@ -151,6 +151,9 @@ SHA-256 hashes. The original case hashes stay in the private Phase 8A backup.
 
 ## Custom annotation and intake
 
+Use the external photo workflow when self-captured coverage is unavailable.
+[Colab acquisition, rights review, and selection packages](external_acquisition.md)
+
 Use the local annotation tool to prepare separate reviewed train, validation,
 and manual-only test projects. Stage the reviewed exports with B6 before sealing
 and building the candidate.

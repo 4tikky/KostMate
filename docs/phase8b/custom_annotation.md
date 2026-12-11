@@ -2,6 +2,9 @@
 
 ## Collection checklist
 
+For downloaded photographs, use the verified external selection workflow and
+its separate provenance export. [Phase 8B.3.1 acquisition guide](external_acquisition.md)
+
 - Start with about 36 training photos, 24 validation photos, and 60 independent test photos. The training count supplements V1 and the admitted public images. The coverage report compares groups per class with the existing goals of 12 for training, two for validation, and three for test. Review any gaps, especially when several photos come from one capture session. The independent test target remains 60 photos.
 - Assign a role before shooting. Keep sessions, locations, repeated inventory, and physical product instances out of other roles. Use distinct products, brands, packaging, and settings for validation and test. Record actual shared lineage even if it reveals a conflict.
 - Photograph clear apples and eggs individually and in groups. Include milk near visually similar sunscreen packaging, shampoo near cosmetics, and different toothbrush, lipstick, and serum packages in development. Use plain and cluttered backgrounds, several distances, and both single- and multi-category scenes. Include intentionally reviewed empty scenes and lookalikes.

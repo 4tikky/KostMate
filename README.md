@@ -613,3 +613,10 @@ are reported with the affected batch IDs and prior decisions.
 Use the local editor for reviewed training and validation photos and a separate
 manual-only project for independent test. Stage the exported roles in Colab B6
 to check group coverage and leakage before admission. [Collection checklist, Windows setup, and Drive layout](docs/phase8b/custom_annotation.md)
+
+### Phase 8B.3.1 external photo acquisition
+
+Use Colab C1–C2 to search Openverse and Wikimedia Commons, review contact
+sheets and publisher rights, and export separate role selections for the
+local editor. B6 checks the annotated exports against V1 and current intake.
+[External photo acquisition guide](docs/phase8b/external_acquisition.md)

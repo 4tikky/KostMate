@@ -16,6 +16,7 @@ from PIL import Image, ImageOps
 
 from scripts.common import ROOT, read_yaml, write_csv
 from scripts.detect_duplicates import duplicate_groups, mirrored_hash, signatures_from_pixels
+from scripts.external_provenance import EXTERNAL_LINEAGE, EXTERNAL_SOURCE, PHOTO_LINEAGES, check_provenance
 from scripts.model_evaluation import annotate, normalized_to_xyxy
 from scripts.model_training import verify_approved, write_json
 from scripts.prepare_dataset import digest
@@ -28,7 +29,7 @@ CONFIG = ROOT / "configs/phase8b.yaml"
 BASELINE = ROOT / "configs/phase3.yaml"
 IMAGE_TYPES = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 ROLES = {"development", "train", "val", "test", "diagnostic"}
-LINEAGE = {"original", "known_augmented", "unverified"}
+LINEAGE = PHOTO_LINEAGES | {"known_augmented", "unverified"}
 SCENES = {"single", "same_category", "mixed_category", "negative"}
 CATEGORIES = dict(zip(CLASSES, ("pantry", "pantry", "pantry", "pantry", "beauty", "pantry", "beauty",
                                 "pantry", "beauty", "essentials", "beauty", "essentials")))
@@ -135,26 +136,35 @@ CUSTOM_REVIEW_BOUND = ("id", "role", "sha256", "label_sha256", "lineage", "captu
 
 
 def has_custom_review(row):
-    return (row["annotation_review"].startswith(CUSTOM_REVIEW_PREFIX)
+    return (row["source"] == EXTERNAL_SOURCE or row["lineage"] == EXTERNAL_LINEAGE
+            or row["annotation_review"].startswith(CUSTOM_REVIEW_PREFIX)
             or row["id"].startswith(("custom-train-", "custom-val-", "custom-test-")))
 
 
 def verify_custom_review(root, row):
     reference = row["annotation_review"].removeprefix(CUSTOM_REVIEW_PREFIX)
     role = row["role"]
+    external = row["source"] == EXTERNAL_SOURCE
     token = re.fullmatch(rf"custom_{re.escape(role)}/reviews/([0-9a-f]{{64}})\.json", reference)
-    if (not row["annotation_review"].startswith(CUSTOM_REVIEW_PREFIX) or row["source"] != "custom"
+    if (not row["annotation_review"].startswith(CUSTOM_REVIEW_PREFIX) or row["source"] not in {"custom", EXTERNAL_SOURCE}
             or role not in {"train", "val", "test"} or not token):
         raise ValueError(f"Invalid individual review reference for {row['id']}")
     path = inside(root, reference)
     record = json.loads(path.read_text(encoding="utf-8"))
     if (digest(path) != token[1] or any(record.get(key) != row[key] for key in CUSTOM_REVIEW_BOUND)
-            or record.get("schema") != 1 or record.get("decision") != "reviewed_complete"
+            or record.get("schema") != (2 if external else 1) or record.get("decision") != "reviewed_complete"
             or not record.get("reviewer", "").strip() or not row["rights_ref"].strip()
             or record.get("method") not in {"manual", "v1_assisted"}
             or (role == "test" and record["method"] != "manual")):
         raise ValueError(f"Individual review receipt or reviewed files changed for {row['id']}")
     date.fromisoformat(record["reviewed_on"])
+    if external:
+        evidence = record.get("external_provenance", {})
+        row["source_lineage"] = check_provenance(evidence, row["sha256"])
+        if row["lineage"] != EXTERNAL_LINEAGE or row["rights_ref"] != evidence["source_id"]:
+            raise ValueError(f"External photo needs its per-image rights receipt: {row['id']}")
+    elif row["lineage"] == EXTERNAL_LINEAGE:
+        raise ValueError(f"External provenance cannot be recorded as a self-captured photo: {row['id']}")
     return reference
 
 
@@ -241,19 +251,21 @@ def load_new_rows(root, intake, rights, *, only_test=False):
             continue
         if not row["source"] or not row["capture_session"] or not row["original_id"] or row["lineage"] not in LINEAGE:
             raise ValueError(f"Assign source, capture session and original lineage for {row['id']}")
-        if role == "test" and row["source"] != "custom":
-            raise ValueError("Independent test images must come from the custom collection.")
+        if role == "test" and row["source"] not in {"custom", EXTERNAL_SOURCE}:
+            raise ValueError("Independent test images must come from reviewed self-captured or external photographs.")
         if role != "diagnostic":
             license_row = rights.get(row["source"])
             if license_row is None or (license_row["per_image"] == "yes" and not row["rights_ref"]):
                 raise ValueError(f"Missing verified source or per-image rights for {row['id']}")
+            if row["source"] == EXTERNAL_SOURCE and license_row["per_image"] != "yes":
+                raise ValueError("External source must retain per-image rights evidence.")
             if row["scene"] not in SCENES or not row["annotation_review"]:
                 raise ValueError(f"Document complete annotation review and scene type for {row['id']}")
-            if role in {"test", "val"} and row["lineage"] != "original":
+            if role in {"test", "val"} and row["lineage"] not in PHOTO_LINEAGES:
                 raise ValueError(f"Evaluation requires documented original photographs: {row['id']}")
         image = inside(root, row["image"])
         _, marked_augmented, _, _ = lineage({"path": image, "image": row["image"], "dataset": row["source"]}, {})
-        if role != "diagnostic" and row["lineage"] == "original" and marked_augmented:
+        if role != "diagnostic" and row["lineage"] in PHOTO_LINEAGES and marked_augmented:
             raise ValueError(f"Review augmentation evidence before declaring an original: {row['id']}")
         label = inside(root, row["label"]) if role != "diagnostic" else None
         exact, dhash, mirror, size = image_info(image)
@@ -318,8 +330,27 @@ def test_seal(records, rights):
     hashes = {row["sha256"] for row in rows}
     if not rows or len(hashes) != len(rows):
         raise ValueError("Seal a nonempty independent test set without exact duplicate images.")
-    body = {"schema": 1, "names": list(CLASSES), "rights": rights["custom"], "records": sorted(rows, key=lambda row: row["id"])}
+    sources = {row["source"] for row in rows}
+    schema = 2 if EXTERNAL_SOURCE in sources else 1
+    source_rights = {source: rights[source] for source in sorted(sources)} if schema == 2 else rights["custom"]
+    body = {"schema": schema, "names": list(CLASSES), "rights": source_rights, "records": sorted(rows, key=lambda row: row["id"])}
     return {**body, "sha256": hashlib.sha256(deterministic_json(body)).hexdigest()}
+
+
+def protected_external_matches(rows, external_ids, threshold):
+    """Identify exact and candidate visual matches between external photos and protected intake."""
+    if not external_ids:
+        return {}
+    protected = {row["id"] for row in rows if row["source"] != EXTERNAL_SOURCE}
+    matches = defaultdict(set)
+    for item in duplicate_groups([dict(row, image=row["id"]) for row in rows], threshold):
+        matches[item["group_id"]].add(item["image"])
+    result = {}
+    for group in matches.values():
+        references = sorted(protected & group)
+        if references:
+            result.update({identifier: references for identifier in external_ids & group})
+    return result
 
 
 def group_rows(rows, threshold):
@@ -342,6 +373,7 @@ def group_rows(rows, threshold):
         tokens = [("declared_session", row["capture_session"]), ("declared_original", row["original_id"]),
                   ("baseline_group", row["baseline_group"])]
         tokens.extend(("product_instance", key.strip()) for key in row["product_groups"].split(";"))
+        tokens.extend(("external_source_lineage", key) for key in row.get("source_lineage", ()))
         if row["baseline_group"]:
             found, _, family, marked = lineage({"path": Path(row["image"]), "image": row["image"],
                                                 "dataset": row["dataset"]}, {})
@@ -401,7 +433,7 @@ def assign(groups, config):
         if not active:
             continue
         terms = {box[0] for row in active for box in row["boxes"]}
-        eligible = [row for row in active if row["lineage"] == "original"]
+        eligible = [row for row in active if row["lineage"] in PHOTO_LINEAGES]
         if "val" in roles:
             if len(eligible) != len(active):
                 raise ValueError(f"Fixed validation group has non-original rows: {active[0]['group']}")
@@ -547,6 +579,8 @@ def report(folder, rows, kept, config, public_exclusion_audit):
                                                   if n < targets["minority_training_groups"]],
         "custom_development_scenes": dict(Counter(row["scene"] for row in kept
                                                    if row["source"] == "custom" and row["split"] in {"train", "val"})),
+        "external_development_scenes": dict(Counter(row["scene"] for row in kept
+                                                     if row["source"] == EXTERNAL_SOURCE and row["split"] in {"train", "val"})),
         "test_below_image_goal": len(by_split["test"]) < targets["independent_test"],
         "public_training_exclusions": {
             "registered_images": sum(row["match"] == "registered_id" for row in public_exclusion_audit),
@@ -597,6 +631,11 @@ def build(approved, root, manifest_path, rights_path, lock_path, expected_lock, 
     rows = load_baseline(approved, rights, review_path, baseline_spec) + new
     exclusions = public_exclusions(root / PUBLIC_EXCLUSIONS_FILE)
     public_exclusion_audit = apply_public_exclusions(rows, exclusions)
+    external_ids = {row["id"] for row in new if row["source"] == EXTERNAL_SOURCE and not row["excluded"]}
+    overlaps = protected_external_matches(rows, external_ids, config["near_threshold"])
+    if overlaps:
+        first = min(overlaps)
+        raise ValueError(f"External photo {first} overlaps protected input: {', '.join(overlaps[first])}")
     groups = group_rows(rows, config["near_threshold"])
     assign(groups, config)
     kept = select_unique(rows)

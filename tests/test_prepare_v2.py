@@ -16,7 +16,7 @@ from scripts.prepare_v2 import (CLASSES, CONFIG, LICENSES, MANIFEST, PUBLIC_EXCL
                                 build, deterministic_json, development_digest, group_rows, load_new, read_yaml,
                                 register_public_training_exclusion, rights_register, table, test_seal, verify_bundle)
 from scripts.v2_acquisition import coco_drafts
-from scripts.public_workflow import stage_custom, stage_custom_bundles
+from scripts.public_workflow import register_external_rights, stage_custom, stage_custom_bundles
 
 
 class Phase8BTest(unittest.TestCase):
@@ -294,6 +294,75 @@ class Phase8BTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "admission stopped"):
             stage_custom_bundles(self.staging, ["train", "val", "test"], admit=True)
         self.assertEqual(self.manifest.read_bytes(), prior)
+
+    def external_export(self, role, seed, *, creator, series=""):
+        package = self.base / f"external-{role}"
+        package.mkdir()
+        image = package / "photo.png"
+        self.picture(image, seed)
+        provenance = dict(source_id=f"commons:{seed}", creator=creator, title=f"Fixture {seed}",
+                          source_url=f"https://commons.wikimedia.org/wiki/File:fixture-{seed}.png",
+                          original_url=f"https://upload.wikimedia.org/wikipedia/commons/a/aa/fixture-{seed}.png",
+                          license="CC-BY-4.0", license_url="https://creativecommons.org/licenses/by/4.0/",
+                          attribution=f"Fixture {seed} by {creator}", metadata_on="2026-12-11", sha256=digest(image),
+                          rights_decision="confirmed", rights_reviewer="fixture", rights_reviewed_on="2026-12-11",
+                          source_series=series)
+        selection = package / "selection.json"
+        write_json(selection, dict(schema=1, role=role, photos=[dict(file=image.name, provenance=provenance,
+                                                                   capture_session=f"session-{seed}", product_groups="")]))
+        project = AnnotationProject(self.base / f"external-project-{role}", role)
+        project.import_external(selection)
+        project.update(0, boxes=[[3, .2, .2, .6, .6]])
+        project.review(0, "fixture annotation reviewer", reviewed_on="2026-12-11", confirmed=True)
+        return project.export(self.staging)
+
+    def test_external_sources_are_sealed_with_individual_rights(self):
+        args, (_, _, watermark_receipt, _, _) = self.admitted_milk()
+        register_public_training_exclusion(self.staging, **args)
+        exclusions = self.staging / PUBLIC_EXCLUSIONS_FILE
+        protected = {path: path.read_bytes() for path in (watermark_receipt, exclusions)}
+        register_external_rights(self.staging, reviewer="fixture", reviewed_on="2026-12-11")
+        result = self.external_export("test", 86, creator="Distinct test fixture")
+        self.external_export("train", 87, creator="Distinct training fixture")
+        prior = table(self.manifest, MANIFEST)
+        with self.assertRaisesRegex(ValueError, "Restore approved V1"):
+            stage_custom_bundles(self.staging, ["test"])
+        stats = stage_custom_bundles(self.staging, ["train", "test"], admit=True, approved=self.v1,
+                                     baseline_spec=self.spec)
+        self.assertEqual(stats["admitted_rows"], 2)
+        self.assertTrue(all(row in table(self.manifest, MANIFEST) for row in prior))
+        sha = self.seal()
+        seal = json.loads(self.lock.read_text())
+        self.assertEqual(seal["schema"], 2)
+        self.assertEqual(set(seal["rights"]), {"custom", "external_photos"})
+        receipt, candidate = self.build(sha)
+        self.assertEqual(verify_bundle(candidate, sha), receipt)
+        proof, = (candidate / "locked_evaluation/custom_test/reviews").glob("*.json")
+        self.assertFalse((candidate / "development/custom_test").exists())
+        self.assertEqual({path: path.read_bytes() for path in protected}, protected)
+        self.assertIn(args["image_id"], (candidate / "reports" / PUBLIC_EXCLUSIONS_FILE).read_text())
+        self.roles = table(self.manifest, MANIFEST)
+        self.add("later-public", 87, "train", source="public", rights_ref="fixture evidence")
+        self.save()
+        with self.assertRaisesRegex(ValueError, "overlaps protected input: later-public"):
+            self.build(sha, output="after-late-public")
+        proof.write_text(proof.read_text().replace("Fixture 86", "Changed provenance"))
+        with self.assertRaisesRegex(ValueError, "review receipt or reviewed files changed"):
+            verify_bundle(candidate, sha)
+        source_proof, = (result / "reviews").glob("*.json")
+        source_proof.write_text(source_proof.read_text().replace("confirmed", "unverified"))
+        with self.assertRaisesRegex(ValueError, "review receipt or reviewed files changed"):
+            self.seal()
+
+    def test_external_preflight_blocks_creator_lineage_and_v1_overlap(self):
+        register_external_rights(self.staging, reviewer="fixture", reviewed_on="2026-12-11")
+        self.external_export("train", 101, creator="One source author")
+        self.external_export("test", 89, creator="One Source Author")
+        result = stage_custom_bundles(self.staging, ["train", "test"], approved=self.v1, baseline_spec=self.spec)
+        conflict, = result["leakage_conflicts"]
+        self.assertEqual(conflict["roles"], ["test", "train"])
+        self.assertEqual(conflict["protected_visual_matches"], ["v1-baseline-train"])
+        self.assertIn("external_source_lineage", conflict["evidence"])
 
     def test_test_lineage_and_exact_overlap_fail_closed(self):
         sha = self.seal()

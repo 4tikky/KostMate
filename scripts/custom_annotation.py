@@ -12,9 +12,10 @@ from pathlib import Path
 from PIL import Image, ImageOps
 
 from scripts.common import ROOT, write_csv
+from scripts.external_provenance import EXTERNAL_LINEAGE, EXTERNAL_SOURCE, check_provenance
 from scripts.model_training import write_json
 from scripts.prepare_v2 import (CLASSES, CUSTOM_REVIEW_BOUND, CUSTOM_REVIEW_PREFIX, MANIFEST,
-                                box_scene, checked_boxes, digest, image_info, verify_custom_review)
+                                box_scene, checked_boxes, digest, image_info, inside, verify_custom_review)
 
 CUSTOM_ROLES = ("train", "val", "test")
 METADATA = ("capture_session", "original_id", "product_groups", "rights_ref")
@@ -68,7 +69,29 @@ class AnnotationProject:
             write_json(candidate, self.data)
             candidate.replace(self.state)
 
-    def import_images(self, paths):
+    def import_external(self, manifest):
+        package = json.loads(manifest.read_text(encoding="utf-8"))
+        if package.get("schema") != 1 or package.get("role") != self.role or not package.get("photos"):
+            raise ValueError("Open an external selection package exported for this role.")
+        if self.data["items"] and not self.data.get("external"):
+            raise ValueError("Use a separate project for acquired external photographs.")
+        paths, evidence = [], {}
+        for row in package["photos"]:
+            path = inside(manifest.parent, row["file"])
+            record = row["provenance"]
+            check_provenance(record, digest(path))
+            existing = next((item for item in self.data["items"] if item["sha256"] == record["sha256"]), None)
+            if existing and existing["external_provenance"] != record:
+                raise ValueError(f"An imported photo now has different provenance: {path.name}")
+            paths.append(path)
+            evidence[path] = row
+        self.data["external"] = True
+        self.save()
+        return self.import_images(paths, external=evidence)
+
+    def import_images(self, paths, *, external=None):
+        if self.data.get("external") and external is None:
+            raise ValueError("Import downloaded photos using their selection manifest.")
         by_hash = {item["sha256"] for item in self.data["items"]}
         added, duplicates, errors = 0, 0, []
         store = self.folder / "images"
@@ -94,9 +117,17 @@ class AnnotationProject:
             except (OSError, ValueError) as error:
                 errors.append(f"{path.name}: {error}")
                 continue
-            self.data["items"].append(dict(file=filename, original_filename=path.name, sha256=digest_value,
-                                           boxes=[], assisted=False, review=None, capture_session="",
-                                           original_id=f"photo-{digest_value}", product_groups="", rights_ref="", notes=""))
+            item = dict(file=filename, original_filename=path.name, sha256=digest_value,
+                        boxes=[], assisted=False, review=None, capture_session="",
+                        original_id=f"photo-{digest_value}", product_groups="", rights_ref="", notes="")
+            if external is not None:
+                row = external[path]
+                record = row["provenance"]
+                check_provenance(record, digest_value)
+                item.update(external_provenance=record, capture_session=row["capture_session"],
+                            original_id=record["source_id"], rights_ref=record["source_id"],
+                            product_groups=row["product_groups"])
+            self.data["items"].append(item)
             by_hash.add(digest_value)
             added += 1
             self.save()
@@ -105,6 +136,8 @@ class AnnotationProject:
     def update(self, index, *, boxes=None, metadata=None, assisted=False, notes=None):
         item = self.data["items"][index]
         updates = {key: metadata[key].strip() for key in METADATA} if metadata is not None else {}
+        if "external_provenance" in item and updates.get("rights_ref", item["rights_ref"]) != item["rights_ref"]:
+            raise ValueError("The source-linked rights reference is fixed for an external photo.")
         if boxes is not None:
             label_text(boxes)
             updates["boxes"] = boxes
@@ -121,7 +154,7 @@ class AnnotationProject:
     def review(self, index, reviewer, *, reviewed_on, confirmed, notes=""):
         item = self.data["items"][index]
         if not confirmed or not reviewer.strip() or any(not item[key] for key in METADATA if key != "product_groups"):
-            raise ValueError("Confirm the individual review and enter the reviewer, session, original ID and consent reference.")
+            raise ValueError("Confirm the individual review and enter the reviewer, session, original ID and rights reference.")
         label_text(item["boxes"])
         item["notes"] = notes.strip()
         item["review"] = dict(reviewer=reviewer.strip(), reviewed_on=date.fromisoformat(reviewed_on).isoformat(),
@@ -150,13 +183,18 @@ class AnnotationProject:
                     raise ValueError(f"Source image changed: {item['original_filename']}")
                 label.write_text(label_text(item["boxes"]), encoding="utf-8", newline="\n")
                 boxes = checked_boxes(label)
-                row = dict(id=f"custom-{self.role}-{item['sha256'][:32]}", source="custom", role=self.role,
+                external = item.get("external_provenance")
+                row = dict(id=f"custom-{self.role}-{item['sha256'][:32]}",
+                           source=EXTERNAL_SOURCE if external else "custom", role=self.role,
                            image=image.relative_to(root).as_posix(), label=label.relative_to(root).as_posix(),
-                           lineage="original", scene=box_scene(boxes), **{key: item[key] for key in METADATA})
+                           lineage=EXTERNAL_LINEAGE if external else "original", scene=box_scene(boxes),
+                           **{key: item[key] for key in METADATA})
                 bound = dict(row, sha256=item["sha256"], label_sha256=digest(label))
-                record = dict(schema=1, **{key: bound[key] for key in CUSTOM_REVIEW_BOUND}, **item["review"],
+                record = dict(schema=2 if external else 1, **{key: bound[key] for key in CUSTOM_REVIEW_BOUND}, **item["review"],
                               method="v1_assisted" if item["assisted"] else "manual",
                               original_filename=item["original_filename"])
+                if external:
+                    record["external_provenance"] = external
                 data = (json.dumps(record, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
                 reference = stage / "reviews" / (hashlib.sha256(data).hexdigest() + ".json")
                 reference.write_bytes(data)

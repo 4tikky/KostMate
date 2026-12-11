@@ -34,8 +34,10 @@ class Annotator:
 
         toolbar = ttk.Frame(root, padding=8)
         toolbar.pack(fill="x")
-        for title, action in [("Import photos", self.import_photos), ("Previous", lambda: self.navigate(-1)),
-                              ("Next", lambda: self.navigate(1)), ("Export reviewed YOLO", self.export)]:
+        if not project.data.get("external"):
+            ttk.Button(toolbar, text="Import photos", command=self.import_photos).pack(side="left", padx=3)
+        for title, action in [("Previous", lambda: self.navigate(-1)), ("Next", lambda: self.navigate(1)),
+                              ("Export reviewed YOLO", self.export)]:
             ttk.Button(toolbar, text=title, command=action).pack(side="left", padx=3)
         ttk.Label(toolbar, textvariable=self.status).pack(side="left", padx=8)
 
@@ -62,7 +64,8 @@ class Annotator:
         ttk.Button(sidebar, text="Delete selected box", command=self.delete).pack(fill="x", pady=5)
         for key, label in zip(METADATA, ("Capture session ID", "Original image ID", "Product group IDs (separate with ;)",
                                          "Consent or rights reference")):
-            self.entry(sidebar, label, self.metadata[key])
+            state = "readonly" if key == "rights_ref" and project.data.get("external") else "normal"
+            self.entry(sidebar, label, self.metadata[key], state=state)
         self.entry(sidebar, "Reviewer", self.reviewer)
         self.entry(sidebar, "Review notes (optional)", self.notes)
         ttk.Button(sidebar, text="Mark this photo reviewed", command=self.review).pack(fill="x", pady=7)
@@ -74,9 +77,9 @@ class Annotator:
         self.load()
 
     @staticmethod
-    def entry(parent, title, variable):
+    def entry(parent, title, variable, *, state="normal"):
         ttk.Label(parent, text=title).pack(anchor="w", pady=(4, 0))
-        ttk.Entry(parent, textvariable=variable, width=33).pack(fill="x")
+        ttk.Entry(parent, textvariable=variable, width=33, state=state).pack(fill="x")
 
     @property
     def item(self):
@@ -254,8 +257,9 @@ class Annotator:
         if not self.item:
             return
         self.save_fields()
-        question = ("Confirm this is an original photo with recorded permission. Did you check every visible "
-                    "target object and verify each box and class?")
+        question = ("Confirm this downloaded photo has the recorded source and usage rights. "
+                    if self.item.get("external_provenance") else "Confirm this is an original photo with recorded permission. ")
+        question += "Did you check every visible target object and verify each box and class?"
         if not self.item["boxes"]:
             question += " This photo will be a negative with no target objects."
         if messagebox.askyesno("Review this photo", question):
@@ -280,8 +284,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--role", choices=CUSTOM_ROLES, required=True)
+    parser.add_argument("--external-selection", type=Path, help="Path to the role's selection.json")
     args = parser.parse_args()
     project = AnnotationProject(args.project, args.role)
+    if args.external_selection:
+        added, copies, errors = project.import_external(args.external_selection)
+        if errors:
+            parser.error("\n".join(errors))
+        print(f"Imported {added} external photos. {copies} already present.")
     root = tk.Tk()
     Annotator(root, project)
     root.mainloop()
