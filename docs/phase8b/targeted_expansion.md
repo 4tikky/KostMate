@@ -107,3 +107,42 @@ have separate source IDs and do not retry or overwrite that release.
    additions only. Keep the nine Phase 8A diagnostic images, the existing
    test seal, and approved V1 unchanged. Resume **C–F** when a verified
    V2 candidate is needed and stop before training.
+
+## Retry of the reported Colab ZIP failures
+
+The supplied Colab run produced 192 new candidates. Three exports stopped
+at the duplicate-entry guard, and the Deteksi Skincare export yielded two
+candidates. The failed ZIPs and Deteksi images are in the existing Drive
+intake. They were unavailable in the Cloud checkout, so the duplicate
+equality results and cause of the low yield still need the Colab replay.
+
+1. Open the [updated V2 notebook](../../notebooks/06_dataset_improvement_v2.ipynb)
+   in a fresh kernel. Run **A** and **B1** with the same private Drive intake
+   and Roboflow Secret. Skip full **B2**. In **B2a**, set
+   `run_failed_zip_retry = True`. This retries only
+   `rf_serum_glowface_v3`, `rf_sunscreen_honasa_v2`, and
+   `rf_rice_bags_v4`. A matching cached ZIP is reused before any archive
+   transfer.
+2. Look in each source's `public_cache/<source-id>/archive_checks/`.
+   Its JSON records the original SHA-256, each duplicate's entry index,
+   byte length and SHA-256, and the derived filename and SHA-256 when
+   available. The Roboflow-only exception applies to byte-identical regular
+   `data.yaml` duplicates. Other duplicates, conflicting manifests,
+   traversal, symlinks, CRC failures, and unsafe or missing declared split
+   paths fail the retry. Conflicting contents are reported by hash and the
+   original remains in place. Class mapping uses the validated extracted
+   manifest, and invalid annotation class IDs are quarantined by screening.
+3. In **B2b**, set `run_sunscreen_diagnosis = True`. Read
+   `public_review/screening_diagnostics/rf_sunscreen_deteksi_v3/screening.json`
+   and the accompanying `excluded.csv`. The JSON includes declared classes,
+   configured and effective mappings, unmapped box counts, annotation
+   issues, decoding failures, known augmentation and selection filters,
+   exact duplicates, group counts, the cap, and a comparison with the saved
+   drafts. Rows left after the cap are counted separately from rejections.
+   The replay leaves the drafts and its gates unchanged.
+4. Run **B3** with `review_source_ids = draft_source_ids`. **B2a** fills that
+   list from all completed expansion drafts in Drive, so the existing
+   candidates and recovered sources appear together. If an actual overlap
+   reopens a prior batch, review the affected stratum listed in
+   `review_changes.csv`. Existing admissions and unrelated decisions are
+   preserved. Proceed to **B4** only to append cleared training rows.

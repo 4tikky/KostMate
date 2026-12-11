@@ -49,23 +49,32 @@ def find_raw(container, ids):
     return matches[0] if matches else None
 
 
-def validate_archive(zipped, destination):
+def archive_member_path(member):
+    path = PurePosixPath(member.filename)
+    kind = stat.S_IFMT(member.external_attr >> 16)
+    if (path.is_absolute() or not path.parts or ".." in path.parts
+            or "\x00" in member.orig_filename or "\\" in member.filename or ":" in member.filename
+            or kind not in (0, stat.S_IFREG, stat.S_IFDIR)):
+        raise ValueError("ZIP contains an unsafe path or non-regular entry")
+    return path
+
+
+def validate_archive_paths(members, destination):
     paths = {}
-    for member in zipped.infolist():
-        path = PurePosixPath(member.filename)
-        kind = stat.S_IFMT(member.external_attr >> 16)
-        if (path.is_absolute() or not path.parts or ".." in path.parts
-                or "\\" in member.filename or ":" in member.filename
-                or kind not in (0, stat.S_IFREG, stat.S_IFDIR)):
-            raise ValueError("ZIP contains an unsafe path or non-regular entry")
+    for member in members:
+        path = archive_member_path(member)
         if path in paths:
             raise ValueError(f"ZIP contains a duplicate entry: {path}")
         paths[path] = member.is_dir()
     for path in paths:
         if any(parent in paths and not paths[parent] for parent in path.parents):
             raise ValueError(f"ZIP contains conflicting file and directory paths: {path}")
-    if sum(info.file_size for info in zipped.infolist()) > shutil.disk_usage(destination).free:
+    if sum(info.file_size for info in members) > shutil.disk_usage(destination).free:
         raise ValueError("Insufficient free disk space to extract the ZIP")
+
+
+def validate_archive(zipped, destination):
+    validate_archive_paths(zipped.infolist(), destination)
     failed = zipped.testzip()
     if failed is not None:
         raise ValueError(f"ZIP CRC validation failed: {failed}")

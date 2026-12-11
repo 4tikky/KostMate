@@ -79,36 +79,52 @@ def candidate_boxes(item, mapping, per_image, consider):
 
 
 def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, consider=None, max_per_session=None,
-                  balance_source_labels=False):
+                  balance_source_labels=False, screening_dir=None):
     """Keep source bytes intact, and write draft records and box labels for review."""
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", tag) or limit < 1:
         raise ValueError("Invalid source ID or image quota.")
     if max_per_session is not None and (type(max_per_session) is not int or max_per_session < 1):
         raise ValueError("Session limit must be a positive integer.")
-    if not mapping or set(mapping.values()) - set(CLASSES):
+    if (not mapping and screening_dir is None) or set(mapping.values()) - set(CLASSES):
         raise ValueError("Map reviewed exact source class names to frozen KostMate IDs.")
     work = work.resolve()
-    ensure_source_mutable(work, tag)
+    dry_run = screening_dir is not None
+    if not dry_run:
+        ensure_source_mutable(work, tag)
     staged = work / "public_drafts" / tag
     stage_images, stage_labels = staged / "images", staged / "labels"
-    for path in (stage_images, stage_labels):
-        path.mkdir(parents=True, exist_ok=True)
+    if not dry_run:
+        for path in (stage_images, stage_labels):
+            path.mkdir(parents=True, exist_ok=True)
     identity = metadata.get("identity", tag)
     staged_metadata = {"provider": metadata["provider"], "identity": identity, "owner": metadata["owner"],
                        "version": str(metadata["version"]), "license": metadata["license"],
                        "license_url": metadata["license_url"], "attribution": metadata["attribution"],
                        "evidence": metadata["evidence"], "per_image": metadata["per_image"]}
     existing = staged / "source.json"
-    if existing.exists() and json.loads(existing.read_text()) != staged_metadata:
+    if not dry_run and existing.exists() and json.loads(existing.read_text()) != staged_metadata:
         raise ValueError("Use a new source ID when release or terms change.")
-    write_json(existing, staged_metadata)
+    if not dry_run:
+        write_json(existing, staged_metadata)
 
     eligible, excluded = [], []
-    observed_labels, mapped_labels = Counter(), Counter()
+    observed_labels, mapped_labels, label_issues = Counter(), Counter(), Counter()
+    decode_failures = []
+    source_lineage = Counter()
     inspected = 0
     for item in candidates:
         inspected += 1
+        source_lineage[item["lineage"]] += 1
         observed_labels.update(raw for raw, *_ in item["boxes"])
+        label_issues.update(code for _, code in item.get("label_issues", ()))
+        if dry_run:
+            if not item.get("path"):
+                raise ValueError("A dry-run diagnosis needs local exported images.")
+            try:
+                item["diagnostic_pixels"] = image_info(item["path"])
+            except (OSError, ValueError):
+                item["diagnostic_pixels"] = None
+                decode_failures.append(item["id"])
         boxes, classes, reason = candidate_boxes(item, mapping, staged_metadata["per_image"] == "yes", consider)
         if reason:
             excluded.append({"source_id": item["id"], "reason": reason})
@@ -117,15 +133,32 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
         eligible.append((item, boxes, classes))
 
     def save_screening(status):
-        write_table(staged / "excluded.csv", ("source_id", "reason"), excluded)
-        write_json(staged / "screening.json", {"status": status, "images_inspected": inspected,
-                   "observed_valid_raw_boxes": observed_labels, "proposed_mapping": mapping,
-                   "mapped_boxes_before_selection": mapped_labels,
-                   "exclusions": Counter(row["reason"] for row in excluded)})
+        report_folder = screening_dir if dry_run else staged
+        report_folder.mkdir(parents=True, exist_ok=True)
+        write_table(report_folder / "excluded.csv", ("source_id", "reason"), excluded)
+        evidence = metadata.get("evidence", {})
+        write_json(report_folder / "screening.json", {
+            "status": status, "dry_run": dry_run, "images_inspected": inspected,
+            "exported_class_names": evidence.get("export_class_names"),
+            "configured_mapping": evidence.get("configured_mapping", mapping), "effective_mapping": mapping,
+            "observed_valid_raw_boxes": observed_labels,
+            "unmapped_valid_raw_boxes": {label: count for label, count in observed_labels.items() if label not in mapping},
+            "unmapped_declared_classes": sorted(set(evidence.get("export_class_names", [])) - set(mapping)),
+            "mapped_boxes_before_selection": mapped_labels, "annotation_issue_counts": label_issues,
+            "image_decode_failures_all_scanned": decode_failures if dry_run else None,
+            "source_lineage_counts": source_lineage,
+            "exclusions": Counter(row["reason"] for row in excluded),
+            "sampling": {"cap_images": limit, "max_per_session": max_per_session,
+                         "balance_source_labels": balance_source_labels, "eligible_before_sampling": len(eligible),
+                         "selected_before_exact_deduplication": selected_before_dedup,
+                         "not_examined_after_cap": len(remaining), "retained_drafts": len(staged_rows),
+                         "multi_image_candidate_groups": len(by_group)},
+        })
 
     # Spend the image budget across requested classes, including fewer common banana scenes.
     counts, labels, sessions = Counter(), Counter(), Counter()
     chosen_originals, staged_rows, grouping = set(), [], []
+    selected_before_dedup, by_group = 0, {}
     remaining = sorted(eligible, key=lambda row: (len(row[2]) < 2,
                        max(box[3] * box[4] for box in row[1]) < .03, keyed(tag, row[0]["id"])))
     while remaining and len(staged_rows) < limit:
@@ -149,28 +182,34 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
             continue
         image = stage_images / (row_id + suffix)
         label = stage_labels / (row_id + ".txt")
-        if item.get("url"):
-            # Keep transport resumability files separate from the copied draft data.
-            try:
-                downloaded = download(item["url"], work / "public_cache" / tag / "photos" / image.name, row_id)
-            except ValueError as error:
-                if not str(error).endswith(("HTTP 404", "HTTP 410")):
-                    raise
-                excluded.append({"source_id": item["id"], "reason": "public_photo_missing"})
-                continue
-            if not image.exists() or digest(image) != digest(downloaded):
-                shutil.copyfile(downloaded, image)
-        elif not image.exists() or digest(image) != digest(item["path"]):
-            shutil.copyfile(item["path"], image)
+        if not dry_run:
+            if item.get("url"):
+                # Keep transport resumability files separate from the copied draft data.
+                try:
+                    downloaded = download(item["url"], work / "public_cache" / tag / "photos" / image.name, row_id)
+                except ValueError as error:
+                    if not str(error).endswith(("HTTP 404", "HTTP 410")):
+                        raise
+                    excluded.append({"source_id": item["id"], "reason": "public_photo_missing"})
+                    continue
+                if not image.exists() or digest(image) != digest(downloaded):
+                    shutil.copyfile(downloaded, image)
+            elif not image.exists() or digest(image) != digest(item["path"]):
+                shutil.copyfile(item["path"], image)
         try:
-            exact, dhash, mirror, size = image_info(image)
+            if dry_run and item["diagnostic_pixels"] is None:
+                raise ValueError("Image could not be decoded.")
+            exact, dhash, mirror, size = item["diagnostic_pixels"] if dry_run else image_info(image)
             if item.get("dimensions") and tuple(item["dimensions"]) != size:
                 raise ValueError("Dataset labels and decoded image dimensions differ.")
         except (OSError, ValueError):
             excluded.append({"source_id": item["id"], "reason": "invalid_image_or_dimensions"})
             continue
-        label.write_text("".join(" ".join(map(str, box)) + "\n" for box in boxes), encoding="utf-8")
-        checked_boxes(label)
+        label_data = "".join(" ".join(map(str, box)) + "\n" for box in boxes)
+        if not dry_run:
+            label.write_text(label_data, encoding="utf-8")
+            checked_boxes(label)
+        label_sha = hashlib.sha256(label_data.encode()).hexdigest() if dry_run else digest(label)
         rights = item.get("rights", {})
         original = keyed("public-orig", f"{identity}:{item['original']}")
         session = keyed("public-session", f"{identity}:{item['session']}")
@@ -181,7 +220,7 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
         group = {**kept, "sha256": exact, "dhash": dhash, "mirror": mirror, "baseline_group": "",
                  "dataset": tag, "split": "train"}
         products = sorted({name for name, *_ in item["boxes"] if name in mapping})
-        staged_rows.append(dict(row=kept, original_source_id=item["id"], sha256=exact, label_sha256=digest(label),
+        staged_rows.append(dict(row=kept, original_source_id=item["id"], sha256=exact, label_sha256=label_sha,
                                 boxes=boxes, classes=sorted(classes), rights=rights, width=size[0], height=size[1],
                                 dhash=dhash, mirror=mirror, source_labels=products))
         grouping.append(group)
@@ -189,8 +228,11 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
         counts.update(classes)
         labels.update(products)
         sessions[item["session"]] += 1
+    selected_before_dedup = len(staged_rows)
     if not staged_rows:
         save_screening("empty")
+        if dry_run:
+            return []
         raise ValueError(f"{tag}: no usable drafts. See public_drafts/{tag}/screening.json and excluded.csv.")
     # Group reviewed candidates conservatively. Exact copies with conflicting labels are held.
     groups = list(group_rows(grouping, 5))
@@ -211,8 +253,12 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
     staged_rows = [item for item in staged_rows if item["row"]["id"] not in removed]
     if not staged_rows:
         save_screening("empty_after_duplicate_checks")
+        if dry_run:
+            return []
         raise ValueError(f"{tag}: all drafts were quarantined by duplicate checks. See its screening report.")
-    save_screening("drafted")
+    save_screening("simulated" if dry_run else "drafted")
+    if dry_run:
+        return staged_rows
     write_json(staged / "records.json", staged_rows)
     write_table(staged / "draft_inputs.csv", MANIFEST, [item["row"] for item in staged_rows])
     write_json(staged / "risk_summary.json", {"label_completeness": "unverified; mapped labels may omit other supported objects",

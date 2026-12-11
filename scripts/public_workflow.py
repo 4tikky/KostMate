@@ -1,5 +1,6 @@
 """Run the source adapters and stage reviewed custom test and diagnostic bundles."""
 
+import json
 import re
 from collections import Counter
 from pathlib import Path
@@ -10,6 +11,7 @@ from scripts.prepare_v2 import LICENSES, MANIFEST, box_scene, checked_boxes, ima
 from scripts.public_review import (acquire_draft, candidate_boxes, ensure_source_mutable, keyed, match_source_mapping,
                                    merge, write_table)
 from scripts.model_training import write_json
+from scripts.roboflow_normalization import extract_roboflow
 from scripts.public_sources import (COCO_ARCHIVE, COCO_NAMES, OPEN_IMAGES, OI_NAMES, coco_candidates, download, extract,
                                     open_images_candidates, roboflow_archive, roboflow_candidates, roboflow_layout, roboflow_metadata)
 
@@ -44,10 +46,12 @@ def acquire_public(work, source, key=None):
                 raise ValueError("The manually supplied Roboflow archive does not match its recorded SHA-256.")
         else:
             archive = roboflow_archive(details, key, cache)
-        dataset = extract(archive, cache / "yolo")
+        dataset, normalization = extract_roboflow(archive, cache / "yolo", cache / "archive_checks")
         metadata = dict(identity="roboflow:" + details["project"], owner=details["owner"], version=str(details["version"]), license=details["license"],
                         license_url=source["license_url"], per_image=source.get("per_image", "no"),
                         attribution=details["url"], evidence={**details, "archive_sha256": digest(archive)})
+        if normalization:
+            metadata["evidence"]["archive_normalization"] = normalization
         if metadata["per_image"] != "no":
             raise ValueError("A Roboflow export lacks automated per-photo terms. Review those outside this adapter.")
         _, names = roboflow_layout(dataset)
@@ -93,6 +97,59 @@ def acquire_public(work, source, key=None):
                              mapping, limit=source.get("limit", 60), consider=source.get("consider"),
                              max_per_session=source.get("max_per_session"),
                              balance_source_labels=source.get("balance_source_labels", False)))
+
+
+RETRY_IDS = ("rf_serum_glowface_v3", "rf_sunscreen_honasa_v2", "rf_rice_bags_v4")
+
+
+def cached_draft_source_ids(work, tags):
+    return [tag for tag in tags if (work / "public_drafts" / tag / "source.json").is_file()
+            and (work / "public_drafts" / tag / "records.json").is_file()]
+
+
+def retry_public_sources(work, catalog, expansion_ids, key=None, retry_ids=RETRY_IDS):
+    """Retry only failed sources and reopen all completed drafts for B3."""
+    outcomes = {}
+    for tag in retry_ids:
+        if cached_draft_source_ids(work, (tag,)):
+            outcomes[tag] = {"status": "existing_draft_preserved"}
+            continue
+        try:
+            outcomes[tag] = {"status": "drafted", "candidates": acquire_public(work, catalog[tag], key)}
+        except (OSError, ValueError) as error:
+            outcomes[tag] = {"status": "blocked", "detail": str(error)}
+    return outcomes, cached_draft_source_ids(work, dict.fromkeys([*expansion_ids, *retry_ids]))
+
+
+def diagnose_roboflow_screening(work, source):
+    """Replay selection from the cached YOLO data without rewriting any draft or admission."""
+    tag = source["id"]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", tag) or source["provider"] != "roboflow":
+        raise ValueError("Select a valid Roboflow source for screening diagnosis.")
+    cache = work / "public_cache" / tag / "yolo"
+    if not cache.is_dir():
+        raise FileNotFoundError(f"No cached extraction for {tag}. Reuse the Colab intake that produced the drafts.")
+    _, names = roboflow_layout(cache)
+    mapping = match_source_mapping(source["mapping"], names.values())
+    evidence = {"export_class_names": list(names.values()), "configured_mapping": source["mapping"]}
+    meta = dict(provider="roboflow", identity="roboflow:" + source.get("project", tag),
+                owner="", version=source["version"], license=source["expected_license"],
+                license_url=source["license_url"], attribution="", evidence=evidence, per_image=source.get("per_image", "no"))
+    output = work / "public_review" / "screening_diagnostics" / tag
+    records = acquire_draft(work, tag, meta, roboflow_candidates(cache), mapping,
+                            limit=source.get("limit", 60), consider=source.get("consider"),
+                            max_per_session=source.get("max_per_session"),
+                            balance_source_labels=source.get("balance_source_labels", False), screening_dir=output)
+    path = output / "screening.json"
+    result = json.loads(path.read_text())
+    historical = work / "public_drafts" / tag / "records.json"
+    if historical.is_file():
+        ids = {item["original_source_id"] for item in json.loads(historical.read_text())}
+        replay = {item["original_source_id"] for item in records}
+        result["saved_draft_comparison"] = {"saved_count": len(ids), "matched": len(ids & replay),
+                                            "only_saved": sorted(ids - replay), "only_replay": sorted(replay - ids)}
+    write_json(path, result)
+    return result
 
 
 def diagnose_roboflow(work, source, extracted=None):
