@@ -12,10 +12,10 @@ from PIL import Image
 
 from scripts.model_training import write_json
 from scripts.prepare_dataset import digest
-from scripts.prepare_v2 import load_new, rights_register, test_seal
-from scripts.public_review import acquire_draft, admit_public, batches, set_decisions
+from scripts.prepare_v2 import MANIFEST, load_new, rights_register, table, test_seal
+from scripts.public_review import BATCH_FIELDS, RIGHTS_FIELDS, acquire_draft, admit_public, batches, set_decisions
 from scripts.public_sources import coco_candidates, download, extract, open_images_candidates
-from scripts.public_workflow import acquire_public, register_custom_rights, stage_custom
+from scripts.public_workflow import acquire_public, diagnose_roboflow, register_custom_rights, stage_custom
 
 
 class Response:
@@ -101,12 +101,88 @@ class PublicAcquisitionTest(unittest.TestCase):
         self.assertEqual(admit_public(self.root, ["fixture"])["converted_to_train_intake"], 1)
         set_decisions(self.root, batches_by_id={"fixture--milk": dict(decision="accept", notes="Reviewed mixed sample")},
                       reviewer="Fixture reviewer", reviewed_on="2026-12-11")
-        self.assertEqual(admit_public(self.root, ["fixture"])["converted_to_train_intake"], 2)
+        self.assertEqual(admit_public(self.root, ["fixture"])["converted_to_train_intake"], 1)
         output = load_new(self.root, self.root / "inputs.csv", rights_register(self.root / "licenses.csv"))
+        self.assertEqual(len(output), 2)
         self.assertTrue(all(row["role"] == "train" and row["annotation_review"].startswith("public_batch:") for row in output))
         output[0]["label_path"].write_text("0 0.5 0.5 0.12 0.12\n")
         with self.assertRaisesRegex(ValueError, "changed since review"):
             load_new(self.root, self.root / "inputs.csv", rights_register(self.root / "licenses.csv"))
+
+    def test_expansion_preserves_old_admissions_and_reopens_only_batches_with_changed_grouping(self):
+        metadata = dict(provider="fixture", owner="Synthetic", version=1, license="CC BY 4.0",
+                        license_url="https://creativecommons.org/licenses/by/4.0/", attribution="Fixture",
+                        evidence={}, per_image="no")
+
+        def prepare(tag, product, image):
+            item = dict(id="fixture.png", original="photo1", session="session1", path=image,
+                        boxes=[(product, .5, .5, .2, .3)], lineage="unverified", flags=[])
+            acquire_draft(self.root, tag, metadata, [item], {product: product})
+            return item
+
+        apple = self.image("old/apple.png", 21)
+        old_draft = prepare("old-apple", "apple", apple)
+        prepare("old-milk", "milk", self.image("old/milk.png", 22))
+        old_tags = ["old-apple", "old-milk"]
+        batches(self.root, old_tags)
+        set_decisions(self.root,
+                      batches_by_id={f"{tag}--{tag.split('-')[1]}": {"decision": "accept", "notes": "Seen"}
+                                     for tag in old_tags},
+                      rights_by_id={tag: {"decision": "accept", "scope": "private_training", "evidence": "Fixture"}
+                                    for tag in old_tags},
+                      reviewer="Fixture", reviewed_on="2026-12-11")
+        admit_public(self.root, old_tags)
+        old_intake = table(self.root / "inputs.csv", MANIFEST)
+        old_licenses = (self.root / "licenses.csv").read_bytes()
+        with self.assertRaisesRegex(ValueError, "has accepted intake"):
+            acquire_draft(self.root, "old-apple", metadata, [old_draft], {"apple": "apple"})
+
+        prepare("new-apple", "apple", apple)
+        affected = batches(self.root, ["new-apple"])
+        self.assertEqual({row["batch"] for row in affected}, {"old-apple--apple", "new-apple--apple"})
+        out = self.root / "public_review"
+        decisions = {row["batch"]: row for row in table(out / "batches.csv", BATCH_FIELDS)}
+        self.assertEqual(decisions["old-apple--apple"]["decision"], "pending")
+        self.assertEqual(decisions["old-milk--milk"]["decision"], "accept")
+        self.assertIn("old-apple--apple", (out / "review_changes.csv").read_text())
+        self.assertTrue(list((out / "review_history").glob("*.json")))
+        rights = {row["source"]: row["decision"] for row in table(out / "draft_licenses.csv", RIGHTS_FIELDS)}
+        self.assertEqual(rights, {"old-apple": "accept", "old-milk": "accept", "new-apple": "pending"})
+        self.assertEqual(admit_public(self.root, ["new-apple"])["converted_to_train_intake"], 0)
+        self.assertEqual(table(self.root / "inputs.csv", MANIFEST), old_intake)
+        self.assertEqual((self.root / "licenses.csv").read_bytes(), old_licenses)
+        self.assertIn("old-apple--apple", {row["batch"] for row in batches(self.root, ["new-apple"])})
+        set_decisions(self.root, batches_by_id={"new-apple--apple": {"decision": "accept", "notes": "Seen"}},
+                      rights_by_id={"new-apple": {"decision": "accept", "scope": "private_training",
+                                                   "evidence": "Fixture"}},
+                      reviewer="Fixture", reviewed_on="2026-12-11")
+        self.assertEqual(admit_public(self.root, ["new-apple"])["held_for_overlap_review"], 1)
+        self.assertEqual(table(self.root / "inputs.csv", MANIFEST), old_intake)
+        set_decisions(self.root, batches_by_id={"old-apple--apple": {"decision": "accept", "notes": "Checked overlap"}},
+                      reviewer="Fixture", reviewed_on="2026-12-11")
+        self.assertEqual(admit_public(self.root, ["new-apple"])["converted_to_train_intake"], 1)
+        self.assertTrue(all(row in table(self.root / "inputs.csv", MANIFEST) for row in old_intake))
+
+    def test_egg_diagnosis_separates_case_only_remap_from_bad_labels_and_missing_labels(self):
+        root = self.root / "unpacked"
+        (root / "labels/train").mkdir(parents=True)
+        (root / "data.yaml").write_text("names: [egg]\n")
+        for name, seed in (("good", 191), ("bad", 192), ("missing", 193)):
+            self.image(f"unpacked/images/train/{name}.png", seed)
+        (root / "labels/train/good.txt").write_text("0 .5 .5 .2 .2\n")
+        (root / "labels/train/bad.txt").write_text("0 .5 .5 9 .4\n")
+        diagnosis = diagnose_roboflow(self.root, {"id": "egg-test", "provider": "roboflow", "mapping": {"Egg": "egg"}}, root)
+        self.assertEqual(diagnosis["legacy_outcomes"], {"layout_not_visible_to_previous_adapter": 3})
+        (root / "train").mkdir()
+        (root / "images/train").rename(root / "train/images")
+        (root / "labels/train").rename(root / "train/labels")
+        classic = diagnose_roboflow(self.root, {"id": "egg-classic", "provider": "roboflow",
+                                             "mapping": {"Egg": "egg"}}, root)
+        self.assertEqual(classic["legacy_outcomes"], {"no_exact_mapped_boxes": 3})
+        self.assertEqual(diagnosis["current_outcomes"],
+                         {"eligible": 1, "invalid_coordinates": 1, "missing_label": 1})
+        self.assertEqual(diagnosis["effective_mapping"], {"egg": "egg"})
+        self.assertTrue((self.root / "public_review/egg-test-diagnostic.csv").is_file())
 
     def test_pinned_roboflow_zip_converts_frozen_ids_and_retains_license_metadata(self):
         image = self.image("apple.png", 250)

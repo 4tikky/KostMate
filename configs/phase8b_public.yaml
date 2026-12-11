@@ -74,3 +74,128 @@ sources:
     license_url: https://creativecommons.org/licenses/by/4.0/
     mapping: {Maltese-Bread: bread, Baguette: bread, Ciabatta: bread}
     limit: 30
+  - id: coco_apple_train2017
+    provider: coco
+    split: train2017
+    limit: 70
+    consider: [apple]
+    license_ids: []
+  - id: rf_red_apple_marani_v1
+    provider: roboflow
+    project: mahdi-marani/red-apple-jl8of
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {Red apple: apple}
+    limit: 30
+    max_per_session: 3
+  - id: rf_egg_msdl_v5
+    provider: roboflow
+    project: msdl/egg-pc5q7
+    version: 5
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {egg: egg}
+    limit: 55
+    max_per_session: 3
+  - id: rf_egg_aap_v1
+    provider: roboflow
+    project: aapproject/chicken-and-eggs
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {egg: egg}
+    limit: 25
+    max_per_session: 3
+  - id: rf_serum_glowface_v3
+    provider: roboflow
+    project: glowface/skincare-btmzu
+    version: 3
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {Sunday Riley CEO 15 Vitamin C Brightening Serum: serum}
+    limit: 60
+    max_per_session: 3
+  - id: rf_lipstick_create_v1
+    provider: roboflow
+    project: create-space/lipstick-sk2se
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {lipstick: lipstick}
+    limit: 45
+    max_per_session: 3
+  - id: rf_lipstick_adinda_v1
+    provider: roboflow
+    project: adinda-salsabila/lipstick-detection
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {lipstick: lipstick}
+    limit: 15
+    max_per_session: 3
+  - id: rf_sunscreen_deteksi_v3
+    provider: roboflow
+    project: deteksiskincare/skincare-detection
+    version: 3
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping:
+      Facetology Triple Care Sunscreen SPF 40 PA+++: sunscreen
+      Hanasui Collagen Water Sunscreen SPF 30+ PA+++: sunscreen
+      Implora Perfect Shield Sunscreen SPF 40 PA++++: sunscreen
+      Skintific All Day Light Sunscreen Mist: sunscreen
+      Madame Gie Protect Me Spray Sunscreen Spray SPF 50+ PA ++++: sunscreen
+      Somethinc Holyshield Glow Sunscreen Stick SPF 50++ PA ++++: sunscreen
+      YOU Sunbrella Triple Uv Elixir SPF 50+ PA++++: sunscreen
+      Wardah UV Shield Essential Sunscreen Gel SPF 35 PA+++: sunscreen
+    limit: 35
+    max_per_session: 3
+    balance_source_labels: true
+  - id: rf_sunscreen_honasa_v2
+    provider: roboflow
+    project: p-4ufev/honasa-sunscreen
+    version: 2
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping:
+      Sun_Scoop_Sunscreen: sunscreen
+      Chicco_Sunscreen: sunscreen
+      Garnier_Sunscreen: sunscreen
+      Neutrogena_Sunscreen: sunscreen
+      La_Roche_Posay_Sunscreen: sunscreen
+      UV_Doux_Sunscreen_Lotion_SPF_30: sunscreen
+    limit: 25
+    max_per_session: 3
+    balance_source_labels: true
+  - id: rf_rice_bags_v4
+    provider: roboflow
+    project: laxmis-workspace-z40pb/rice-bag-detection
+    version: 4
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {rice-bag: rice}
+    limit: 20
+    max_per_session: 3
+  - id: rf_rice_ingredient_v1
+    provider: roboflow
+    project: ingredientmodel/rice-gjt9o
+    version: 1
+    expected_license: CC BY 4.0
+    license_url: https://creativecommons.org/licenses/by/4.0/
+    mapping: {Rice: rice}
+    limit: 20
+    max_per_session: 3
+
+expansion_source_ids:
+  - coco_apple_train2017
+  - rf_red_apple_marani_v1
+  - rf_egg_msdl_v5
+  - rf_egg_aap_v1
+  - rf_serum_glowface_v3
+  - rf_lipstick_create_v1
+  - rf_lipstick_adinda_v1
+  - rf_sunscreen_deteksi_v3
+  - rf_sunscreen_honasa_v2
+  - rf_rice_bags_v4
+  - rf_rice_ingredient_v1

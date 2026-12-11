@@ -44,13 +44,51 @@ def write_table(path, fields, rows):
     temporary.replace(path)
 
 
-def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, consider=None):
+def ensure_source_mutable(work, tag):
+    path = work / "inputs.csv"
+    if path.is_file() and any(row["source"] == tag and row["annotation_review"].startswith("public_batch:")
+                              for row in table(path, MANIFEST)):
+        raise ValueError(f"{tag} has accepted intake. Reuse its draft or choose a new source ID to protect it.")
+
+
+def match_source_mapping(mapping, source_names):
+    """Keep exact semantic mappings and tolerate case/whitespace-only export changes."""
+    folded = defaultdict(set)
+    for label, target in mapping.items():
+        folded[label.strip().casefold()].add(target)
+    return {label: mapping[label] if label in mapping else next(iter(folded[label.strip().casefold()]))
+            for label in source_names if label in mapping or len(folded[label.strip().casefold()]) == 1}
+
+
+def candidate_boxes(item, mapping, per_image, consider):
+    codes = set(item["flags"]) & BLOCKED_FLAGS
+    if codes:
+        detail = sorted({issue for _, issue in item.get("label_issues", ())})
+        return [], set(), "+".join(detail or sorted(codes))
+    boxes = sorted({(CLASSES.index(mapping[raw]), *coords) for raw, *coords in item["boxes"] if raw in mapping})
+    if not boxes:
+        return [], set(), "no_mapped_boxes"
+    if item["lineage"] == "known_augmented":
+        return [], set(), "known_augmented_excluded"
+    if per_image and not (item.get("rights", {}).get("license_url") and item["rights"].get("attribution_url")):
+        return [], set(), "per_photo_license_or_attribution_link_missing"
+    classes = {CLASSES[box[0]] for box in boxes}
+    if consider and classes.isdisjoint(consider):
+        return [], set(), "no_priority_class"
+    return boxes, classes, ""
+
+
+def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, consider=None, max_per_session=None,
+                  balance_source_labels=False):
     """Keep source bytes intact, and write draft records and box labels for review."""
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", tag) or limit < 1:
         raise ValueError("Invalid source ID or image quota.")
+    if max_per_session is not None and (type(max_per_session) is not int or max_per_session < 1):
+        raise ValueError("Session limit must be a positive integer.")
     if not mapping or set(mapping.values()) - set(CLASSES):
         raise ValueError("Map reviewed exact source class names to frozen KostMate IDs.")
     work = work.resolve()
+    ensure_source_mutable(work, tag)
     staged = work / "public_drafts" / tag
     stage_images, stage_labels = staged / "images", staged / "labels"
     for path in (stage_images, stage_labels):
@@ -66,33 +104,41 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
     write_json(existing, staged_metadata)
 
     eligible, excluded = [], []
+    observed_labels, mapped_labels = Counter(), Counter()
+    inspected = 0
     for item in candidates:
-        boxes = sorted({(CLASSES.index(mapping[raw]), *coords) for raw, *coords in item["boxes"] if raw in mapping})
-        if not boxes:
+        inspected += 1
+        observed_labels.update(raw for raw, *_ in item["boxes"])
+        boxes, classes, reason = candidate_boxes(item, mapping, staged_metadata["per_image"] == "yes", consider)
+        if reason:
+            excluded.append({"source_id": item["id"], "reason": reason})
             continue
-        if set(item["flags"]) & BLOCKED_FLAGS:
-            excluded.append({"source_id": item["id"], "reason": "+".join(item["flags"])})
-            continue
-        if item["lineage"] == "known_augmented":
-            excluded.append({"source_id": item["id"], "reason": "known_augmented_excluded"})
-            continue
-        if staged_metadata["per_image"] == "yes" and not (item.get("rights", {}).get("license_url")
-                and item["rights"].get("attribution_url")):
-            excluded.append({"source_id": item["id"], "reason": "per_photo_license_or_attribution_link_missing"})
-            continue
-        classes = {CLASSES[box[0]] for box in boxes}
-        if consider and classes.isdisjoint(consider):
-            continue
+        mapped_labels.update(CLASSES[box[0]] for box in boxes)
         eligible.append((item, boxes, classes))
 
+    def save_screening(status):
+        write_table(staged / "excluded.csv", ("source_id", "reason"), excluded)
+        write_json(staged / "screening.json", {"status": status, "images_inspected": inspected,
+                   "observed_valid_raw_boxes": observed_labels, "proposed_mapping": mapping,
+                   "mapped_boxes_before_selection": mapped_labels,
+                   "exclusions": Counter(row["reason"] for row in excluded)})
+
     # Spend the image budget across requested classes, including fewer common banana scenes.
-    counts, chosen_originals, staged_rows, grouping = Counter(), set(), [], []
+    counts, labels, sessions = Counter(), Counter(), Counter()
+    chosen_originals, staged_rows, grouping = set(), [], []
     remaining = sorted(eligible, key=lambda row: (len(row[2]) < 2,
                        max(box[3] * box[4] for box in row[1]) < .03, keyed(tag, row[0]["id"])))
     while remaining and len(staged_rows) < limit:
-        best_index = min(range(len(remaining)), key=lambda i: min(
-            (counts[name], PRIORITY.index(name)) for name in remaining[i][2]))
+        def priority(row):
+            candidate, _, classes = row
+            products = {name for name, *_ in candidate["boxes"] if name in mapping}
+            return (min((counts[name], PRIORITY.index(name)) for name in classes),
+                    min((labels[product] for product in products), default=0) if balance_source_labels else 0)
+        best_index = min(range(len(remaining)), key=lambda i: priority(remaining[i]))
         item, boxes, classes = remaining.pop(best_index)
+        if max_per_session and sessions[item["session"]] >= max_per_session:
+            excluded.append({"source_id": item["id"], "reason": "session_quota"})
+            continue
         if item["original"] in chosen_originals:
             excluded.append({"source_id": item["id"], "reason": "repeated_source_original"})
             continue
@@ -134,14 +180,18 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
                     rights_ref="")
         group = {**kept, "sha256": exact, "dhash": dhash, "mirror": mirror, "baseline_group": "",
                  "dataset": tag, "split": "train"}
+        products = sorted({name for name, *_ in item["boxes"] if name in mapping})
         staged_rows.append(dict(row=kept, original_source_id=item["id"], sha256=exact, label_sha256=digest(label),
                                 boxes=boxes, classes=sorted(classes), rights=rights, width=size[0], height=size[1],
-                                dhash=dhash, mirror=mirror))
+                                dhash=dhash, mirror=mirror, source_labels=products))
         grouping.append(group)
         chosen_originals.add(item["original"])
         counts.update(classes)
+        labels.update(products)
+        sessions[item["session"]] += 1
     if not staged_rows:
-        raise ValueError(f"{tag}: no usable public image drafts after rights and integrity filters.")
+        save_screening("empty")
+        raise ValueError(f"{tag}: no usable drafts. See public_drafts/{tag}/screening.json and excluded.csv.")
     # Group reviewed candidates conservatively. Exact copies with conflicting labels are held.
     groups = list(group_rows(grouping, 5))
     index = {row["id"]: row for row in grouping}
@@ -160,10 +210,11 @@ def acquire_draft(work, tag, metadata, candidates, mapping, *, limit=60, conside
             excluded.append({"source_id": item["original_source_id"], "reason": "exact_duplicate" if same else "conflicting_exact_labels"})
     staged_rows = [item for item in staged_rows if item["row"]["id"] not in removed]
     if not staged_rows:
-        raise ValueError(f"{tag}: all drafts were quarantined by duplicate checks.")
+        save_screening("empty_after_duplicate_checks")
+        raise ValueError(f"{tag}: all drafts were quarantined by duplicate checks. See its screening report.")
+    save_screening("drafted")
     write_json(staged / "records.json", staged_rows)
     write_table(staged / "draft_inputs.csv", MANIFEST, [item["row"] for item in staged_rows])
-    write_table(staged / "excluded.csv", ("source_id", "reason"), excluded)
     write_json(staged / "risk_summary.json", {"label_completeness": "unverified; mapped labels may omit other supported objects",
                                               "near_or_lineage_groups": len(by_group), "excluded": len(excluded),
                                               "scenes": Counter(item["row"]["scene"] for item in staged_rows),
@@ -183,7 +234,9 @@ def sheet(work, selected, output):
         sample.thumbnail((tw - 10, th - 35))
         x, y = (i % columns) * tw + 5, (i // columns) * th
         canvas.paste(sample, (x, y + 18))
-        draw.text((x, y + 2), item["row"]["id"][-16:], fill="black")
+        products = ", ".join(item.get("source_labels", ()))
+        caption = item["row"]["id"][-10:] + (f" {products[:23]}" if products else "")
+        draw.text((x, y + 2), caption, fill="black")
         draw.text((x, y + th - 16), f"{item['row']['scene']} | {len(boxes)} boxes", fill="black")
     canvas.save(output, quality=88)
 
@@ -206,10 +259,29 @@ def batches(work, tags, sample_size=9):
     prior = {row["batch"]: row for row in table(out / "batches.csv", BATCH_FIELDS)} if (out / "batches.csv").exists() else {}
     prior_rights = {row["source"]: row for row in table(out / "draft_licenses.csv", RIGHTS_FIELDS)} if (out / "draft_licenses.csv").exists() else {}
     summaries, licenses, distribution, sizes, shared = [], [], [], Counter(), []
-    for tag, meta, records in source_records(work, tags):
+    requested = set(tags)
+    active = {tag: (meta, records) for tag, meta, records in source_records(work, tags)}
+    # Retain other sources' strata. Report cross-source connections separately, since
+    # contact sheets and their review fingerprint use within-source independent groups.
+    known = requested | {row["source"] for row in prior.values()}
+    available = [tag for tag in sorted(known) if (work / "public_drafts" / tag / "records.json").is_file()]
+    for tag, _, records in source_records(work, available):
         for item in records:
-            shared.append({**item["row"], "dataset": tag, "split": "train", "baseline_group": "",
+            shared.append({**item["row"], "dataset": tag, "split": "train", "baseline_group": item["group"],
                            "sha256": item["sha256"], "dhash": item["dhash"], "mirror": item["mirror"]})
+    overlap_fields = ("group", "id", "source", "sha256", "reasons")
+    overlaps = [{k: row[k] for k in overlap_fields}
+                for members in group_rows(shared, 5) if len({row["source"] for row in members}) > 1
+                for row in members]
+    overlap_path = out / "cross_source_candidates.csv"
+    historical = {row["id"]: row for row in table(overlap_path, overlap_fields)} if overlap_path.is_file() else {}
+    cross = {row["id"]: row for row in overlaps}
+    affected = {row["source"] for identifier, row in (historical | cross).items()
+                if historical.get(identifier, {}).get("group") != cross.get(identifier, {}).get("group")}
+    active.update({tag: (meta, records) for tag, meta, records in source_records(
+        work, [tag for tag in available if tag in affected and tag not in active])})
+    scope = set(active)
+    for tag, (meta, records) in active.items():
         # Include the per-image rights metadata in the version that a reviewer accepts.
         rights_digest = hash_json([meta, [(item["row"]["id"], item["rights"]) for item in records]])
         rows = {key: meta[key] for key in ("owner", "version", "license", "license_url", "attribution", "per_image")}
@@ -231,44 +303,81 @@ def batches(work, tags, sample_size=9):
             by_scene = defaultdict(list)
             for item in sorted(items, key=lambda row: hash_json(row["row"]["id"])):
                 by_scene[item["row"]["scene"]].append(item)
+            batch_id = tag + "--" + cls
+            saved = prior.get(batch_id, {})
+            # Preserve an unselected source's original sample cap while documenting a new overlap.
+            limit = sample_size if tag in requested or not saved else int(saved["sampled_groups"])
             picked = []
             groups = set()
-            while len(picked) < sample_size:
+            while len(picked) < limit:
                 previous_size = len(picked)
                 for bucket in by_scene.values():
                     current = next((item for item in bucket if item["group"] not in groups), None)
                     if current:
                         picked.append(current)
                         groups.add(current["group"])
-                    if len(picked) == sample_size:
+                    if len(picked) == limit:
                         break
                 if len(picked) == previous_size:
                     break
-            batch_id = tag + "--" + cls
             preview = contacts / (batch_id + ".jpg")
-            sheet(work, picked, preview)
-            fingerprint = hash_json([rights_digest, items, [item["row"]["id"] for item in picked]])
+            evidence = [rights_digest, items, [item["row"]["id"] for item in picked]]
+            linked_groups = {item["row"]["id"]: cross[item["row"]["id"]]["group"]
+                             for item in items if item["row"]["id"] in cross}
+            if linked_groups:
+                evidence.append(linked_groups)
+            fingerprint = hash_json(evidence)
             summary = {"batch": batch_id, "source": tag, "class": cls, "fingerprint": fingerprint, "images": len(items),
                        "groups": len(strata_groups), "sampled_groups": len(groups),
                        "contact_sheet": preview.relative_to(work).as_posix(),
                        "decision": "pending", "reviewer": "", "reviewed_on": "", "notes": ""}
-            saved = prior.get(batch_id, {})
             if saved.get("fingerprint") == fingerprint:
                 summary.update({k: saved[k] for k in ("decision", "reviewer", "reviewed_on", "notes")})
+            if not preview.is_file() or saved.get("fingerprint") != fingerprint:
+                sheet(work, picked, preview)
             summaries.append(summary)
             distribution.append(dict(source=tag, cls=cls, images=len(items), groups=len(strata_groups),
                                      boxes=sum(sum(NAMES[box[0]] == cls for box in item["boxes"]) for item in items)))
-    overlap_fields = ("group", "id", "source", "sha256", "reasons")
-    overlaps = [{k: row[k] for k in overlap_fields}
-                for members in group_rows(shared, 5) if len({row["source"] for row in members}) > 1
-                for row in members]
-    write_table(out / "cross_source_candidates.csv", overlap_fields, overlaps)
-    write_table(out / "batches.csv", BATCH_FIELDS, summaries)
-    write_table(out / "draft_licenses.csv", RIGHTS_FIELDS, licenses)
-    write_table(out / "distribution.csv", ("source", "cls", "images", "groups", "boxes"), distribution)
-    write_table(out / "object_sizes.csv", ("source", "class", "area_bin", "boxes"), [
+    write_table(overlap_path, overlap_fields, overlaps)
+    active_batches = {row["batch"]: row for row in summaries}
+    active_rights = {row["source"]: row for row in licenses}
+    changes = []
+    for kind, fingerprint, previous, current in (("batch", "fingerprint", prior, active_batches),
+            ("rights", "metadata_sha256", prior_rights, active_rights)):
+        for identifier, old in previous.items():
+            if old["source"] not in scope:
+                continue
+            latest = current.get(identifier, {})
+            if old[fingerprint] == latest.get(fingerprint):
+                continue
+            evidence = out / "review_history" / (hash_json(old) + ".json")
+            evidence.parent.mkdir(exist_ok=True)
+            write_json(evidence, old)
+            changes.append(dict(kind=kind, id=identifier, source=old["source"], previous=old[fingerprint],
+                                current=latest.get(fingerprint, ""), previous_decision=old["decision"],
+                                reason="fingerprint_changed" if latest else "stratum_retired",
+                                historical_record=evidence.relative_to(work).as_posix()))
+    change_fields = ("kind", "id", "source", "previous", "current", "previous_decision", "reason", "historical_record")
+    path = out / "review_changes.csv"
+    history = table(path, change_fields) if path.exists() else []
+    distinct = {tuple(row[field] for field in change_fields): row for row in history + changes}
+    write_table(path, change_fields, distinct.values())
+    write_table(out / "batches.csv", BATCH_FIELDS, [*(row for row in prior.values() if row["source"] not in scope), *summaries])
+    write_table(out / "draft_licenses.csv", RIGHTS_FIELDS,
+                [*(row for row in prior_rights.values() if row["source"] not in scope), *licenses])
+
+    def update_stats(name, fields, records):
+        path = out / name
+        old = table(path, fields) if path.is_file() else []
+        write_table(path, fields, [*(row for row in old if row["source"] not in scope), *records])
+
+    update_stats("distribution.csv", ("source", "cls", "images", "groups", "boxes"), distribution)
+    update_stats("object_sizes.csv", ("source", "class", "area_bin", "boxes"), [
         {"source": a, "class": b, "area_bin": c, "boxes": n} for (a, b, c), n in sorted(sizes.items())])
-    return summaries
+    changed_ids = {row["id"] for row in distinct.values() if row["kind"] == "batch"
+                   and row["previous_decision"] == "accept"}
+    return [*summaries, *(row for row in prior.values() if row["source"] not in scope
+                         and row["batch"] in changed_ids and row["decision"] != "accept")]
 
 
 def set_decisions(work, *, batches_by_id=None, rights_by_id=None, reviewer, reviewed_on):
@@ -314,12 +423,35 @@ def merge(path, fields, key, rows, replace_scope=None):
     write_table(path, fields, [combined[name] for name in sorted(combined)])
 
 
+def pending_overlap_ids(work, decisions):
+    review = work / "public_review"
+    changes = table(review / "review_changes.csv", ("kind", "id", "previous_decision"))
+    reopened = {item["id"] for item in changes if item["kind"] == "batch" and item["previous_decision"] == "accept"
+                and item["id"] in decisions and decisions[item["id"]]["decision"] != "accept"}
+    if not reopened:
+        return set()
+    overlaps = table(review / "cross_source_candidates.csv", ("source", "id", "group"))
+    sources = sorted({row["source"] for row in overlaps if any(
+        name.startswith(row["source"] + "--") for name in reopened)})
+    affected = {item["row"]["id"] for tag, _, records in source_records(work, sources)
+                for item in records if any(f"{tag}--{cls}" in reopened for cls in item["classes"])}
+    blocked_groups = {row["group"] for row in overlaps if row["id"] in affected}
+    return {row["id"] for row in overlaps if row["group"] in blocked_groups}
+
+
 def admit_public(work, tags, sample_size=9, excluded_ids=()):
     """Refresh stale assessments and add only rights-approved, sampled-batch train rows."""
     batches(work, tags, sample_size)
     review = work / "public_review"
     decisions = {row["batch"]: row for row in table(review / "batches.csv", BATCH_FIELDS)}
     rights = {row["source"]: row for row in table(review / "draft_licenses.csv", RIGHTS_FIELDS)}
+    pending_overlap = pending_overlap_ids(work, decisions)
+    held_for_overlap_review = 0
+    inputs = work / "inputs.csv"
+    previous_intake = {row["id"]: row for row in table(inputs, MANIFEST)} if inputs.exists() else {}
+    existing = work / "licenses.csv"
+    old = table(existing, LICENSES) if existing.exists() else []
+    existing_sources = {row["source"] for row in old}
     releases, accepted, admitted = [], [], []
     for tag, meta, records in source_records(work, tags):
         decision = rights[tag]
@@ -329,18 +461,27 @@ def admit_public(work, tags, sample_size=9, excluded_ids=()):
             raise ValueError(f"Missing rights signoff for {tag}")
         # Preserve source-level decision and all accepted per-image metadata in the private intake.
         rights_path = review / (tag + "-attribution.json")
-        write_json(rights_path, {"release": meta, "decision": decision,
-                                 "records": {item["row"]["id"]: {"source_image_id": item["original_source_id"],
-                                                               **item["rights"]} for item in records}})
-        release = {key: decision[key] for key in LICENSES}
-        release["evidence"] += f" | {rights_path.relative_to(work).as_posix()}"
-        releases.append(release)
+        if tag not in existing_sources:
+            write_json(rights_path, {"release": meta, "decision": decision,
+                                     "records": {item["row"]["id"]: {"source_image_id": item["original_source_id"],
+                                                                   **item["rights"]} for item in records}})
+            release = {key: decision[key] for key in LICENSES}
+            release["evidence"] += f" | {rights_path.relative_to(work).as_posix()}"
+            releases.append(release)
+        elif not rights_path.is_file():
+            raise ValueError(f"{tag} conflicts with a manually managed rights record.")
         for item in records:
             row = dict(item["row"])
             if row["id"] in excluded_ids:
                 continue
+            previous = previous_intake.get(row["id"])
+            if previous and previous["source"] == tag and previous["annotation_review"].startswith("public_batch:"):
+                continue
             reviews = [decisions[f"{tag}--{cls}"] for cls in item["classes"]]
             if any(batch["decision"] != "accept" for batch in reviews):
+                continue
+            if row["id"] in pending_overlap:
+                held_for_overlap_review += 1
                 continue
             if any(not all(batch[k] for k in ("reviewer", "reviewed_on", "notes")) for batch in reviews):
                 raise ValueError(f"Missing sampled class review evidence for {row['id']}")
@@ -354,21 +495,15 @@ def admit_public(work, tags, sample_size=9, excluded_ids=()):
                              "source_image_id": item["original_source_id"], "image_rights": item["rights"],
                              "source_rights": decision})
     # Validate the merged license register before changing either intake table.
-    existing = work / "licenses.csv"
-    old = table(existing, LICENSES) if existing.exists() else []
-    before = [row for row in old if not (row["source"] in tags and " | public_review/" in row["evidence"])]
-    for row in releases:
-        if any(old_row["source"] == row["source"] for old_row in before):
-            raise ValueError(f"Public upload conflicts with a manual license row: {row['source']}")
     pending = review / ".licenses-to-validate.csv"
-    write_table(pending, LICENSES, [*before, *releases])
+    write_table(pending, LICENSES, [*old, *releases])
     rights_register(pending)
     if admitted:
         receipt = review / ("admission-" + hash_json(admitted) + ".json")
         write_json(receipt, admitted)
         for row in accepted:
             row["rights_ref"] = f"{receipt.relative_to(work).as_posix()}#{row['id']}"
-    merge(work / "inputs.csv", MANIFEST, "id", accepted,
-          lambda row: row["source"] in tags and row["annotation_review"].startswith("public_batch:"))
+    merge(inputs, MANIFEST, "id", accepted)
     pending.replace(existing)
-    return {"converted_to_train_intake": len(accepted), "approved_source_rights": len(releases)}
+    return {"converted_to_train_intake": len(accepted), "approved_source_rights": len(releases),
+            "previous_intake_preserved": len(previous_intake), "held_for_overlap_review": held_for_overlap_review}

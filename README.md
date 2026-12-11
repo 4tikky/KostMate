@@ -599,3 +599,11 @@ releases and the COCO and Open Images adapters. Use stages B1–B4 in
 reviewed releases, generate drafts, review source/class contact sheets, and
 stage custom test and diagnostic images. Sampled public batches enter training
 only. Stage D still seals the independent evaluation set before any V2 build.
+
+### Phase 8B.2 targeted expansion
+
+The [targeted expansion inventory](docs/phase8b/targeted_expansion.md) lists
+the exact source IDs, release evidence, and Colab run order. The notebook
+adds a read-only diagnosis for the cached egg export and preserves previously
+accepted intake during incremental acquisition. Changed review fingerprints
+are reported with the affected batch IDs and prior decisions.

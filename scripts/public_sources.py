@@ -15,7 +15,7 @@ from zipfile import ZipFile
 import requests
 
 from scripts.clean_annotations import checked_classes, split_pairs
-from scripts.common import read_yaml
+from scripts.common import SPLITS, SUFFIXES, read_yaml
 from scripts.download_datasets import api
 from scripts.model_training import write_json
 from scripts.prepare_dataset import digest
@@ -234,37 +234,51 @@ def box_xyxy(left, top, right, bottom):
     return ((left + right) / 2, (top + bottom) / 2, right - left, bottom - top)
 
 
-def roboflow_candidates(folder):
-    from scripts.preparation_groups import lineage
-    from scripts.validate_annotations import inspect_labels
+def roboflow_layout(folder):
     manifests = list(folder.rglob("data.yaml"))
     if len(manifests) != 1:
         raise ValueError("Roboflow ZIP must have one YOLO data.yaml.")
     manifest = manifests[0]
-    names = checked_classes(read_yaml(manifest), manifest)
-    for _, _, pairs, _ in split_pairs(manifest.parent):
-        for path, label in pairs:
-            relative = path.relative_to(folder).as_posix()
-            keys, augmented, family, _ = lineage({"path": path, "image": relative, "dataset": ""}, {})
-            original = family[-1]
-            session = str(keys[0][1][-1]) if keys else original
-            records, issues, _ = inspect_labels(label, names, allow_polygons=True)
-            yield dict(id=relative, original=original, session=session, path=path,
-                       lineage="known_augmented" if augmented else "unverified",
-                       boxes=[(names[row.box[0]], *row.box[1:]) for row in records],
-                       flags=["invalid_or_empty_annotation"] if issues else [])
+    return manifest.parent, checked_classes(read_yaml(manifest), manifest)
 
 
-def coco_candidates(instances, approved_licenses):
+def roboflow_candidates(folder):
+    from scripts.preparation_groups import lineage
+    from scripts.validate_annotations import inspect_labels
+
+    root, names = roboflow_layout(folder)
+    pairs = [pair for _, _, items, _ in split_pairs(root) for pair in items]
+    # A second common YOLO layout uses images/<split> and labels/<split>.
+    for split in SPLITS:
+        images = root / "images" / split
+        labels = root / "labels" / split
+        pairs.extend((path, labels / path.relative_to(images).with_suffix(".txt"))
+                     for path in sorted(images.rglob("*"))
+                     if path.is_file() and path.suffix.lower() in SUFFIXES)
+    for path, label in pairs:
+        relative = path.relative_to(folder).as_posix()
+        keys, augmented, family, _ = lineage({"path": path, "image": relative, "dataset": ""}, {})
+        original = family[-1]
+        session = str(keys[0][1][-1]) if keys else original
+        records, issues, _ = inspect_labels(label, names, allow_polygons=True)
+        yield dict(id=relative, original=original, session=session, path=path,
+                   lineage="known_augmented" if augmented else "unverified",
+                   boxes=[(names[row.box[0]], *row.box[1:]) for row in records],
+                   flags=["invalid_or_empty_annotation"] if issues else [], label_issues=issues)
+
+
+def coco_candidates(instances, approved_licenses, split="val2017"):
+    if split not in {"train2017", "val2017"}:
+        raise ValueError("Choose the official COCO train2017 or val2017 split.")
     document = json.loads(instances.read_text(encoding="utf-8"))
-    categories = {row["id"]: row["name"] for row in document["categories"]}
+    categories = {row["id"]: row["name"] for row in document["categories"] if row["name"] in COCO_NAMES}
     licenses = {row["id"]: row for row in document["licenses"]}
     if not approved_licenses or set(approved_licenses) - set(licenses):
         raise ValueError("Enter reviewed COCO image license IDs from the official metadata.")
     images = {row["id"]: row for row in document["images"] if row["license"] in approved_licenses}
     grouped = defaultdict(list)
     for ann in document["annotations"]:
-        if ann["image_id"] in images:
+        if ann["image_id"] in images and ann["category_id"] in categories:
             grouped[ann["image_id"]].append(ann)
     for identifier, items in grouped.items():
         photo = images[identifier]
@@ -288,7 +302,7 @@ def coco_candidates(instances, approved_licenses):
         name = f"{identifier:012d}.jpg"
         license_row = licenses[photo["license"]]
         yield dict(id=str(identifier), original=str(identifier), session=str(identifier), lineage="unverified", boxes=boxes,
-                   url="https://images.cocodataset.org/val2017/" + name, flags=sorted(flags), extension=".jpg",
+                   url=f"https://images.cocodataset.org/{split}/" + name, flags=sorted(flags), extension=".jpg",
                    rights={"license": license_row["name"], "license_url": license_row["url"],
                            "attribution_url": photo.get("flickr_url", "")}, dimensions=(width, height))
 

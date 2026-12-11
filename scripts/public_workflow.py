@@ -1,13 +1,17 @@
 """Run the source adapters and stage reviewed custom test and diagnostic bundles."""
 
 import re
+from collections import Counter
 from pathlib import Path
 
+from scripts.clean_annotations import split_pairs
 from scripts.prepare_dataset import digest
 from scripts.prepare_v2 import LICENSES, MANIFEST, box_scene, checked_boxes, image_info, rights_register, table
-from scripts.public_review import acquire_draft, keyed, merge, write_table
+from scripts.public_review import (acquire_draft, candidate_boxes, ensure_source_mutable, keyed, match_source_mapping,
+                                   merge, write_table)
+from scripts.model_training import write_json
 from scripts.public_sources import (COCO_ARCHIVE, COCO_NAMES, OPEN_IMAGES, OI_NAMES, coco_candidates, download, extract,
-                                    open_images_candidates, roboflow_archive, roboflow_candidates, roboflow_metadata)
+                                    open_images_candidates, roboflow_archive, roboflow_candidates, roboflow_layout, roboflow_metadata)
 
 CC_BY = "https://creativecommons.org/licenses/by/4.0/"
 COCO_TERMS = "https://cocodataset.org/#termsofuse"
@@ -20,6 +24,7 @@ def acquire_public(work, source, key=None):
     tag = source["id"]
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", tag):
         raise ValueError("Source IDs must use lower-case ASCII, digits, underscores or hyphens.")
+    ensure_source_mutable(work, tag)
     cache = work / "public_cache" / tag
     provider = source["provider"]
     if provider == "roboflow":
@@ -45,18 +50,27 @@ def acquire_public(work, source, key=None):
                         attribution=details["url"], evidence={**details, "archive_sha256": digest(archive)})
         if metadata["per_image"] != "no":
             raise ValueError("A Roboflow export lacks automated per-photo terms. Review those outside this adapter.")
-        candidates, mapping = roboflow_candidates(dataset), source["mapping"]
+        _, names = roboflow_layout(dataset)
+        metadata["evidence"]["export_class_names"] = list(names.values())
+        metadata["evidence"]["configured_mapping"] = source["mapping"]
+        candidates = roboflow_candidates(dataset)
+        mapping = match_source_mapping(source["mapping"], names.values())
+        if not mapping:
+            raise ValueError(f"None of the reviewed labels are present in export data.yaml: {list(names.values())}")
     elif provider == "coco":
+        split = source.get("split", "val2017")
+        if split not in {"train2017", "val2017"}:
+            raise ValueError("Select train2017 or val2017 for COCO.")
         original = source.get("local_instances")
         archive = None
         if not original:
-            archive = download(COCO_ARCHIVE, cache / "annotations.zip", "coco:2017:instances")
-            original = extract(archive, cache / "metadata") / "annotations/instances_val2017.json"
+            archive = download(COCO_ARCHIVE, work / "public_cache" / "coco2017_shared" / "annotations.zip", "coco:2017:instances")
+            original = extract(archive, archive.parent / "metadata") / f"annotations/instances_{split}.json"
         instances = Path(original)
-        if instances.name != "instances_val2017.json":
-            raise ValueError("Use the COCO 2017 validation instances release for this adapter.")
-        candidates, mapping = coco_candidates(instances, source["license_ids"]), COCO_NAMES
-        metadata = dict(identity="coco", owner="COCO Consortium and photographers", version="2017 validation",
+        if instances.name != f"instances_{split}.json":
+            raise ValueError("Select the official instances JSON matching the configured COCO split.")
+        candidates, mapping = coco_candidates(instances, source["license_ids"], split), COCO_NAMES
+        metadata = dict(identity="coco", owner="COCO Consortium and photographers", version=split,
                         license="COCO annotations and per-image licenses", license_url=COCO_TERMS,
                         attribution=COCO_TERMS, per_image="yes",
                         evidence=dict(instances_sha256=digest(instances), reviewed_license_ids=source["license_ids"],
@@ -76,7 +90,57 @@ def acquire_public(work, source, key=None):
     else:
         raise ValueError(f"Unrecognized dataset provider: {provider}")
     return len(acquire_draft(work, tag, {"provider": provider, **metadata}, candidates,
-                             mapping, limit=source.get("limit", 60), consider=source.get("consider")))
+                             mapping, limit=source.get("limit", 60), consider=source.get("consider"),
+                             max_per_session=source.get("max_per_session"),
+                             balance_source_labels=source.get("balance_source_labels", False)))
+
+
+def diagnose_roboflow(work, source, extracted=None):
+    """Measure why a cached YOLO export produced no drafts without rewriting it."""
+    tag = source["id"]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,39}", tag) or source["provider"] != "roboflow":
+        raise ValueError("Select a valid Roboflow source for diagnosis.")
+    cache = work / "public_cache" / tag
+    if extracted is None:
+        extracted = cache / "yolo"
+        if not extracted.is_dir():
+            archive = cache / "export.zip"
+            if not archive.is_file():
+                raise FileNotFoundError(f"No cached export for {tag}. Use the original Colab intake.")
+            extracted = extract(archive, cache / "yolo")
+    root, names = roboflow_layout(extracted)
+    visible_before = {path.relative_to(extracted).as_posix()
+                      for _, _, pairs, _ in split_pairs(root) for path, _ in pairs}
+    effective = match_source_mapping(source["mapping"], names.values())
+    rows = []
+    raw = Counter()
+    for item in roboflow_candidates(extracted):
+        raw.update(name for name, *_ in item["boxes"])
+        _, _, legacy = candidate_boxes(item, source["mapping"], source.get("per_image") == "yes", source.get("consider"))
+        # Reproduce the old early bail-out when no exact mapped boxes existed.
+        if item["id"] not in visible_before:
+            legacy = "layout_not_visible_to_previous_adapter"
+        elif not any(name in source["mapping"] for name, *_ in item["boxes"]):
+            legacy = "no_exact_mapped_boxes"
+        _, _, now = candidate_boxes(item, effective, source.get("per_image") == "yes", source.get("consider"))
+        problem = ""
+        try:
+            image_info(item["path"])
+        except (OSError, ValueError):
+            problem = "invalid_image_or_dimensions"
+        rows.append({"image": item["id"], "legacy_gate": legacy or problem or "eligible",
+                     "current_gate": now or problem or "eligible", "image_error": problem,
+                     "label_issues": "+".join(sorted({code for _, code in item["label_issues"]}))})
+    out = work / "public_review" / f"{tag}-diagnostic.json"
+    out.parent.mkdir(exist_ok=True)
+    diagnosis = {"source": tag, "inspected_images": len(rows), "legacy_images_visible": len(visible_before),
+                 "export_classes": names, "observed_raw_boxes": raw,
+                 "legacy_outcomes": Counter(row["legacy_gate"] for row in rows),
+                 "current_outcomes": Counter(row["current_gate"] for row in rows),
+                 "configured_mapping": source["mapping"], "effective_mapping": effective}
+    write_json(out, diagnosis)
+    write_table(out.with_suffix(".csv"), ("image", "legacy_gate", "current_gate", "image_error", "label_issues"), rows)
+    return diagnosis
 
 
 def stage_custom(work, role, reviewer_receipt="", *, approve_all_test_annotations=False):
