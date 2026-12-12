@@ -171,8 +171,9 @@ can hold an active run and staging files during one session.
 2. Run **A**, skip **B**, and run the checkpoint settings cell in **C**. In the
    **External backup verification and recovery (CPU)** cell choose `kaggle`, set
    `kaggle_backup_dataset = "owner/dataset-slug"` and `backup_action = "preflight"`.
-   The CPU probe uploads one small version and downloads it again. The private
-   target, marker, exact version and SHA-256 must verify before a Kaggle training
+   The CPU probe uploads a tiny ZIP using the same `.zip.bin` name as a checkpoint.
+   Kaggle must list the opaque file and return its exact bytes. The private target,
+   marker, exact version and SHA-256 must verify before a Kaggle training
    cell will run. A GPU is unnecessary for the probe or read-back.
 3. When you choose to train, enable `run_training` in **C**. For the surviving
    `v2n_finetuned` epoch-12 backup also enable `resume_training`. Each run
@@ -219,9 +220,10 @@ Kaggle until a verified external store is available.
 ## Recover from the epoch-15 Kaggle verification failure
 
 The interrupted YOLO26n run reported 15 completed epochs and a 45.4 MiB archive.
-The old notebook's generic error does not establish whether Kaggle accepted the
-version, processed the archive into files, or failed during exact-version
-read-back. Preserve the surviving trainer directory and any downloaded copies.
+The live diagnostic confirmed that version 4 reached READY and Kaggle expanded
+the checkpoint ZIP into files. Versions 2 and 3 were JSON probes. Preserve
+the extracted version, the surviving trainer directory, and any downloaded copies.
+Use the version 4 procedure below if the local directory is unavailable.
 The original epoch-12 checkpoints and benchmark remain separate. Skip B.
 
 1. Open Notebook 07 and run A and the settings cell in C. Use the CPU backup
@@ -271,3 +273,38 @@ runtime. Kaggle session loss can still erase any local-only copy. The notebook
 records manual artifacts as locally verified and does not mark them externally
 verified. Automatic Kaggle and S3 publication remain available when their probe
 passes.
+
+### Recover Kaggle Dataset version 4 on CPU
+
+1. Run **A** and the first **C** code cell in Notebook 07. Skip **B**. Keep
+   `train_model = "v2n_finetuned"` and the existing benchmark SHA-256.
+2. In **C · External backup diagnostics and recovery (CPU)** set
+   `backup_backend = "kaggle"`, your same private `kaggle_backup_dataset`,
+   `kaggle_recovery_version = 4`, and `backup_action = "recover_extracted"`.
+   Keep `legacy_completed_epoch = 15` and the prefilled original ZIP receipt.
+   It records `recovery-v2n_finetuned-e015-1bdc18012a3f4a57aad41dfe8febf927.zip`,
+   47,585,309 bytes, and SHA-256
+   `5491d816deadcbc0412b411f49978bce408e889b7477b147b28e3d0bb3046580`.
+3. Run the CPU cell. It checks the exact version and outer receipt, then checks
+   each extracted file against `bundle-receipt.json`. It checks the benchmark
+   and training configuration, the 15 completed history rows, model identity,
+   and optimizer-backed `last.pt` and `best.pt`. A successful recovery prints a
+   local path and pins the restored `last.pt`. Its report says
+   `verification = "extracted_files_sha256"` and
+   `original_archive_bytes_verified = false`. The matching outer receipt is
+   historical metadata. The extracted version cannot prove the original ZIP
+   byte stream. A valid run resumes at **epoch 16 of 100** when training is
+   enabled separately.
+4. To test opaque transport in your private Dataset, set
+   `backup_action = "preflight"` and rerun the CPU cell. It uploads a tiny ZIP
+   sent as `.zip.bin`, then requires that exact file and SHA-256 on versioned
+   download. A JSON-only probe does not establish whether Kaggle will unpack
+   archives. If the opaque probe fails, use the diagnostics or manual workflow
+   before enabling automatic training.
+5. To republish the recovered files, set `local_checkpoint_dir` to the path
+   from step 3 and use `backup_action = "package"`. This creates a **new** ZIP
+   and a new digest. Set `local_checkpoint_archive` to that ZIP and switch to
+   `backup_action = "retry"`. The uploader sends it as `.zip.bin` and verifies
+   the exact new remote version and bytes. Keep version 4. If you still have
+   the original ZIP, compare it to the recorded size and digest and retry that
+   file directly.

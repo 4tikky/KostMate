@@ -12,7 +12,8 @@ from scripts.checkpoint_storage import (MARKER, RECEIPT, TARGET, KaggleCheckpoin
                                         S3CheckpointStore, save_json)
 from scripts.kaggle_checkpoint_api import read_exact
 from scripts.persistent_checkpoint import (FILE_LIMITS, MANIFEST, PersistentCheckpointBackup,
-                                           package_existing_checkpoint, restore_bundle, retry_publication)
+                                           package_existing_checkpoint, recover_extracted_kaggle,
+                                           restore_bundle, retry_publication)
 from scripts.prepare_dataset import digest
 from scripts.v2_benchmark import MODE
 from scripts.v2_benchmark_resume import inspect_resume
@@ -39,7 +40,9 @@ class FakeKaggle(KaggleCheckpointStore):
             return {"files": list(self.versions[int(args[0]) - 1])}
         if action == "download":
             version, name, target = args
-            (target / name).write_bytes(self.versions[int(version) - 1][name])
+            path = target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(self.versions[int(version) - 1][name])
             return {"ok": True}
         if action == "upload":
             self.uploads += 1
@@ -211,6 +214,17 @@ class PersistentCheckpointTest(unittest.TestCase):
         self.assertEqual(result["transport"], "renamed")
         self.assertEqual((self.root / "receipt.json").read_bytes(), b"receipt body")
 
+        class NestedAPI:
+            def dataset_download_file(self, reference, name, *, path, **options):
+                target = Path(path) / name
+                with ZipFile(target.with_suffix(".pt.zip"), "w") as archive:
+                    archive.writestr("last.pt", b"optimizer bytes")
+
+        nested = "legacy/weights/last.pt"
+        result = read_exact(NestedAPI(), "fixture/private-checkpoints/4", nested, self.root)
+        self.assertEqual(result["transport"], "wrapped")
+        self.assertEqual((self.root / nested).read_bytes(), b"optimizer bytes")
+
     def test_create_epoch_15_archive_and_pause_for_an_explicit_manual_copy(self):
         local, config = self.run_folder("v2n_finetuned")
         self.epoch(local, config, 15, best=12)
@@ -230,6 +244,74 @@ class PersistentCheckpointTest(unittest.TestCase):
         self.assertEqual(digest(file), sha)
         self.assertIsNone(backup.remote)
         self.assertFalse((local / "reports/external_backup.jsonl").exists())
+
+    def test_kaggle_extraction_recovery_and_opaque_probe_use_distinct_verification(self):
+        class ExtractingKaggle(FakeKaggle):
+            extracts_opaque_files = False
+
+            def api(self, action, *args):
+                response = super().api(action, *args)
+                if action == "upload":
+                    current = self.versions[-1]
+                    for name in list(current):
+                        if name.endswith(".zip") or self.extracts_opaque_files and name.endswith(".zip.bin"):
+                            with ZipFile(io.BytesIO(current.pop(name))) as archive:
+                                for member in archive.namelist():
+                                    current[f"{Path(name).stem}/{member}"] = archive.read(member)
+                return response
+
+        model, epoch = "v2n_finetuned", 15
+        local, config = self.run_folder(model)
+        self.epoch(local, config, epoch, best=12)
+        archive, sha256 = package_existing_checkpoint(local, self.root / "old-backup", self.expected)
+        outer = {"file": archive.name, "size": archive.stat().st_size, "sha256": sha256}
+        target = ExtractingKaggle()
+        upload = self.root / "legacy-upload"
+        upload.mkdir()
+        save_json(upload / TARGET, MARKER)
+        for index in (2, 3):
+            target.versions.append({TARGET: json.dumps(MARKER).encode(), f"probe-{index}.json": b"old JSON probe"})
+        save_json(upload / RECEIPT, dict(outer, schema=1))
+        (upload / archive.name).write_bytes(archive.read_bytes())
+        target.api("upload", upload, "legacy ZIP")
+        self.assertNotIn(archive.name, target.versions[3])
+        self.assertIn(f"{archive.stem}/weights/last.pt", target.versions[3])
+        with self.assertRaisesRegex(ValueError, "expected checkpoint receipt|Expected target"):
+            target.read_version(4, self.root / "not-an-intact-archive")
+
+        recovered = self.root / "recovered-v4" / model
+        receipt = recover_extracted_kaggle(target, 4, recovered, self.expected, model=model, epoch=epoch,
+                                            archive_receipt=outer, progress=lambda _: None)
+        self.assertEqual(receipt["verification"], "extracted_files_sha256")
+        self.assertFalse(receipt["original_archive_bytes_verified"])
+        self.assertEqual(receipt["next_epoch"], 16)
+        self.assertEqual(receipt["original_archive_receipt"]["sha256"], sha256)
+        with patch("scripts.v2_benchmark_resume.load_trusted_checkpoint", side_effect=lambda p: json.loads(p.read_text())):
+            resumed, _, _ = inspect_resume(recovered, self.expected, model, progress=lambda _: None,
+                                            expected_checkpoint_sha256=receipt["last_sha256"])
+        self.assertEqual(resumed["next_epoch"], 16)
+
+        probe = target.preflight()
+        self.assertTrue(target.verified)
+        self.assertTrue(probe["file"].endswith(".zip.bin"))
+        self.assertEqual(set(target.versions[4]), {TARGET, RECEIPT, probe["file"]})
+        fresh, fresh_sha = package_existing_checkpoint(recovered, self.root / "opaque-repack", self.expected)
+        remote = retry_publication(target, fresh, self.expected, model=model, progress=lambda _: None)
+        self.assertEqual(remote["sha256"], fresh_sha)
+        self.assertEqual(remote["file"], fresh.name + ".bin")
+
+        content_sniffing_target = ExtractingKaggle()
+        content_sniffing_target.extracts_opaque_files = True
+        with self.assertRaisesRegex(RuntimeError, "backup was not verified"):
+            content_sniffing_target.preflight()
+        self.assertFalse(content_sniffing_target.verified)
+
+        target.versions[3][f"{archive.stem}/weights/last.pt"] = b"different optimizer bytes"
+        invalid = self.root / "invalid" / model
+        with self.assertRaisesRegex(ValueError, "Extracted file failed.*weights/last.pt"):
+            recover_extracted_kaggle(target, 4, invalid, self.expected, model=model, epoch=epoch,
+                                     archive_receipt=outer, progress=lambda _: None)
+        self.assertFalse(invalid.exists())
 
     def test_archive_rejects_extra_files_and_benchmark_mismatch(self):
         store = FakeKaggle()

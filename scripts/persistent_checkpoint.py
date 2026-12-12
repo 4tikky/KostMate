@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from scripts.checkpoint_storage import ARTIFACT, save_json
+from scripts.checkpoint_storage import ARTIFACT, MARKER, RECEIPT, TARGET, legacy_directory, read_receipt, save_json
 from scripts.common import read_yaml
 from scripts.prepare_dataset import digest
 from scripts.v2_benchmark import MODE
@@ -86,6 +86,30 @@ def pack_snapshot(stage, output, record, *, completed):
     return receipt
 
 
+def validate_receipt(receipt, expected, model):
+    if (receipt.get("schema") != 1 or receipt.get("experiment") not in MODELS
+            or model is not None and receipt["experiment"] != model
+            or receipt.get("benchmark_sha256") != expected or receipt.get("optimizer_backed") is not True
+            or type(receipt.get("training_completed")) is not bool
+            or type(receipt.get("completed_epochs")) is not int or type(receipt.get("best_epoch")) is not int
+            or receipt.get("target_epochs") != 100 or not 1 <= receipt["best_epoch"] <= receipt["completed_epochs"] <= 100
+            or not isinstance(receipt.get("files"), dict) or set(receipt["files"]) != set(FILE_LIMITS)
+            or any(not isinstance(hash_value, str) or not re.fullmatch(r"[a-f0-9]{64}", hash_value)
+                   for hash_value in receipt["files"].values())):
+        raise ValueError("Recovery bundle belongs to a different benchmark or experiment, or has an invalid receipt.")
+
+
+def validate_recovery_metadata(stage, receipt, expected):
+    metadata = load_json(stage / "resume_checkpoint.json")
+    if any(metadata.get(key) != value for key, value in receipt.items() if key not in {"training_completed", "files"}):
+        raise ValueError("Recovery resume metadata differs from its SHA-256 receipt.")
+    config, environment = fingerprint_metadata(stage, expected)
+    _, rows = history(stage / "results.csv")
+    if len(rows) != receipt["completed_epochs"] or digest(stage / "weights/last.pt") != receipt["last_sha256"]:
+        raise ValueError("Recovery progress differs from the benchmark checkpoint receipt.")
+    return config, environment
+
+
 def restore_bundle(archive_path, output, expected, *, model=None):
     if output.exists():
         raise FileExistsError("Choose a fresh location for the verified recovery bundle.")
@@ -100,12 +124,7 @@ def restore_bundle(archive_path, output, expected, *, model=None):
                     or any(not 0 < info.file_size <= sizes[info.filename] for info in entries)):
                 raise ValueError("Checkpoint archive contains duplicate, unapproved or oversized entries.")
             receipt = json.loads(archive.read(MANIFEST))
-            if (receipt.get("schema") != 1 or receipt.get("experiment") not in MODELS
-                    or model is not None and receipt["experiment"] != model
-                    or receipt.get("benchmark_sha256") != expected or receipt.get("optimizer_backed") is not True
-                    or type(receipt.get("training_completed")) is not bool
-                    or set(receipt["files"]) != set(FILE_LIMITS)):
-                raise ValueError("Recovery bundle belongs to a different benchmark or experiment.")
+            validate_receipt(receipt, expected, model)
             for name in FILE_LIMITS:
                 target = stage / name
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -113,18 +132,66 @@ def restore_bundle(archive_path, output, expected, *, model=None):
                     shutil.copyfileobj(source, destination)
                 if digest(target) != receipt["files"][name]:
                     raise ValueError(f"Recovery bundle SHA-256 mismatch: {name}")
-        metadata = load_json(stage / "resume_checkpoint.json")
-        if any(metadata.get(key) != value for key, value in receipt.items() if key not in {"training_completed", "files"}):
-            raise ValueError("Recovery resume metadata differs from its SHA-256 receipt.")
-        fingerprint_metadata(stage, expected)
-        _, rows = history(stage / "results.csv")
-        if len(rows) != receipt["completed_epochs"] or digest(stage / "weights/last.pt") != receipt["last_sha256"]:
-            raise ValueError("Recovery progress differs from the benchmark checkpoint receipt.")
+        validate_recovery_metadata(stage, receipt, expected)
         save_json(stage / MANIFEST, receipt)
         if receipt["training_completed"]:
-            save_json(stage / "resume_completed.json", metadata)
+            save_json(stage / "resume_completed.json", load_json(stage / "resume_checkpoint.json"))
         stage.rename(output)
     return receipt
+
+
+def recover_extracted_kaggle(store, version, output, expected, *, model, epoch, archive_receipt, progress=print):
+    """Restore the exact version's extracted files without claiming verification of the missing ZIP."""
+    if type(version) is not int or version < 1 or model not in MODELS or output.name != model:
+        raise ValueError("Set an exact Kaggle version and the matching experiment output folder.")
+    if output.exists():
+        raise FileExistsError("Choose a fresh extracted recovery directory.")
+    names = set(store.api("list", version)["files"])
+    if {TARGET, RECEIPT} - names:
+        raise ValueError("The exact Kaggle version is missing its checkpoint target or outer receipt.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".extracted-kaggle-", dir=output.parent) as temporary:
+        scratch = Path(temporary)
+        store.fetch(version, TARGET, scratch)
+        if load_json(scratch / TARGET) != MARKER:
+            raise ValueError("The remote version is not in the dedicated private checkpoint Dataset.")
+        store.fetch(version, RECEIPT, scratch)
+        recorded = read_receipt(scratch / RECEIPT)
+        if {key: recorded[key] for key in ("file", "size", "sha256")} != archive_receipt:
+            raise ValueError("The version's outer receipt differs from the independently recorded ZIP receipt.")
+        if not recorded["file"].startswith(f"recovery-{model}-e{epoch:03d}-"):
+            raise ValueError("The archive receipt names a different model or epoch.")
+        prefix = legacy_directory(names, recorded["file"])
+        store.fetch(version, (prefix / MANIFEST).as_posix(), scratch)
+        stage = scratch / prefix
+        bundle_manifest = stage / MANIFEST
+        if not 0 < bundle_manifest.stat().st_size <= 64 * 1024:
+            raise ValueError("The extracted bundle receipt exceeds its size limit.")
+        receipt = load_json(bundle_manifest)
+        validate_receipt(receipt, expected, model)
+        if receipt["completed_epochs"] != epoch or receipt["training_completed"] or epoch >= receipt["target_epochs"]:
+            raise ValueError("The extracted checkpoint is not the requested interrupted epoch.")
+        for name, size_limit in FILE_LIMITS.items():
+            store.fetch(version, (prefix / name).as_posix(), scratch)
+            file = stage / name
+            if not 0 < file.stat().st_size <= size_limit or digest(file) != receipt["files"][name]:
+                raise ValueError(f"Extracted file failed its SHA-256 or size check: {name}")
+            progress(f"Verified extracted file: {name}")
+        config, environment = validate_recovery_metadata(stage, receipt, expected)
+        for filename, completed in (("last.pt", epoch), ("best.pt", receipt["best_epoch"])):
+            checkpoint = load_trusted_checkpoint(stage / "weights" / filename)
+            if check_state(checkpoint, config, environment["ultralytics"], model, epoch) != completed:
+                raise ValueError(f"Checkpoint epoch differs from the extracted receipt: {filename}")
+            scale = (getattr(checkpoint["ema"], "yaml", {}) or {}).get("scale")
+            if scale and scale != {"v2n_finetuned": "n", "v2s_comparison": "s"}[model]:
+                raise ValueError(f"Checkpoint model scale differs from the experiment: {filename}")
+        report = dict(location=f"{store.dataset}/{version}", experiment=model, benchmark_sha256=expected,
+                      completed_epochs=epoch, next_epoch=epoch + 1, last_sha256=receipt["last_sha256"],
+                      verification="extracted_files_sha256", original_archive_bytes_verified=False,
+                      original_archive_receipt=recorded, files=receipt["files"])
+        save_json(stage / "extracted_recovery.json", report)
+        stage.rename(output)
+    return report
 
 
 def local_archive(stage, directory, record, *, completed):

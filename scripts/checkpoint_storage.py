@@ -8,8 +8,9 @@ import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from uuid import uuid4
+from zipfile import ZipFile
 
 from scripts.prepare_dataset import digest
 
@@ -17,7 +18,9 @@ TARGET = "checkpoint-target.json"
 MARKER = {"purpose": "kostmate_checkpoint_backups", "schema": 1}
 RECEIPT = "checkpoint-receipt.json"
 MAX_ARCHIVE_BYTES = 270 * 1024 * 1024
-ARTIFACT = re.compile(r"(?:probe-[a-f0-9]{32}\.json|recovery-(?:v2n_finetuned|v2s_comparison)-e\d{3}-[a-f0-9]{32}\.zip(?:\.bin)?)")
+ARTIFACT = re.compile(r"(?:probe-[a-f0-9]{32}(?:\.json|\.zip(?:\.bin)?)|recovery-(?:v2n_finetuned|v2s_comparison)-e\d{3}-[a-f0-9]{32}\.zip(?:\.bin)?)")
+LEGACY_MEMBERS = {"bundle-receipt.json", "resume_checkpoint.json", "results.csv", "weights/last.pt", "weights/best.pt",
+                  "reports/training_config.yaml", "reports/dataset_provenance.json", "reports/environment.json"}
 
 
 class ReadbackMismatch(ValueError):
@@ -50,6 +53,18 @@ def verify_payload(path, receipt):
     actual_hash = digest(path)
     if actual_hash != receipt["sha256"]:
         raise ReadbackMismatch(f"Remote artifact SHA-256 mismatch: expected {receipt['sha256']}, read {actual_hash}.")
+
+
+def legacy_directory(names, archive_name):
+    """Recognize only the expected checkpoint tree from Kaggle's legacy ZIP extraction."""
+    if not archive_name.startswith("recovery-") or not archive_name.endswith(".zip") or not ARTIFACT.fullmatch(archive_name):
+        raise ValueError("The remote receipt does not describe a legacy checkpoint ZIP.")
+    for root in (archive_name.removesuffix(".zip"), archive_name):
+        files = {TARGET, RECEIPT} | {f"{root}/{member}" for member in LEGACY_MEMBERS}
+        optional_dirs = {f"{root}/", f"{root}/reports/", f"{root}/weights/"}
+        if names - optional_dirs == files:
+            return PurePosixPath(root)
+    raise ValueError("The exact version does not list the expected extracted checkpoint files.")
 
 
 class PrivateStore:
@@ -100,6 +115,19 @@ class KaggleCheckpointStore(PrivateStore):
             raise ValueError("Use at most 60 polls and a backoff capped at 120 seconds.")
         self.dataset, self._token = dataset, access_token
         self.polls, self.pause, self.max_pause = polls, pause, max_pause
+
+    def preflight(self):
+        self.verified = False
+        with tempfile.TemporaryDirectory(prefix=".kaggle-opaque-probe-") as temporary:
+            artifact = Path(temporary) / f"probe-{uuid4().hex}.zip"
+            with ZipFile(artifact, "x") as archive:
+                archive.writestr("opaque-transport-probe.json", json.dumps({"probe": artifact.stem}))
+            result = self.publish(artifact)
+        if result["file"] != artifact.name + ".bin":
+            raise ValueError("Kaggle did not preserve the opaque ZIP filename on read-back.")
+        self.verified = True
+        self.progress(f"Opaque ZIP transport verified by exact version and SHA-256: {result['location']}")
+        return result
 
     def api(self, action, *args):
         with tempfile.TemporaryDirectory(prefix=".kaggle-auth-") as isolated:
@@ -215,10 +243,14 @@ class KaggleCheckpointStore(PrivateStore):
                     except (OSError, RuntimeError, ValueError) as error:
                         self.progress(f"Existing version {version} during retry: {safe_failure(error)}")
             known = set(self.api("list", current)["files"])
-            expanded = {"last.pt", "best.pt", "results.csv", "training_config.yaml", "dataset_provenance.json",
-                        "environment.json", "resume_checkpoint.json", "bundle-receipt.json"}
-            legacy_expansion = (retry_existing and RECEIPT in known and len(known) > 3
-                                and {Path(name).name for name in known - {TARGET, RECEIPT}} == expanded)
+            legacy_expansion = False
+            if {TARGET, RECEIPT} <= known and len(known) > 3:
+                self.fetch(current, RECEIPT, scratch)
+                try:
+                    legacy_directory(known, read_receipt(scratch / RECEIPT)["file"])
+                    legacy_expansion = True
+                except ValueError:
+                    pass
             if legacy_expansion:
                 versions.discard(current)
             if TARGET not in known or not (known == {TARGET} or len(known) == 3 and RECEIPT in known

@@ -8,7 +8,7 @@ import os
 import re
 import shutil
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, urlsplit
 from zipfile import ZipFile, is_zipfile
 
@@ -20,16 +20,20 @@ def status_label(value):
 
 def read_exact(api, reference, name, folder):
     """Accept the requested file or Kaggle's single-file transport wrapper."""
-    before = set(folder.iterdir())
-    api.dataset_download_file(reference, name, path=str(folder), force=True, quiet=True, unzip=False)
+    relative = PurePosixPath(name)
+    if not relative.parts or relative.is_absolute() or ".." in relative.parts or "\\" in name:
+        return {"error": "invalid_relative_filename"}
     target = folder / name
-    wrapped = folder / (name + ".zip")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    before = set(target.parent.iterdir())
+    api.dataset_download_file(reference, name, path=str(folder), force=True, quiet=True, unzip=False)
+    wrapped = target.with_name(target.name + ".zip")
     if target.is_file():
         return {"ok": True, "transport": "direct"}
     assumed_wrapper = wrapped.is_file()
     if not assumed_wrapper:
         # The SDK names files from the signed response URL, which can differ from the requested name.
-        downloaded = [path for path in set(folder.iterdir()) - before if path.is_file() and not path.is_symlink()]
+        downloaded = [path for path in set(target.parent.iterdir()) - before if path.is_file() and not path.is_symlink()]
         if len(downloaded) != 1:
             return {"error": "unexpected_download_filename"}
         wrapped = downloaded[0]
@@ -38,7 +42,7 @@ def read_exact(api, reference, name, folder):
             return {"ok": True, "transport": "renamed"}
     with ZipFile(wrapped) as archive:
         entries = archive.infolist()
-        if (len(entries) == 1 and Path(entries[0].filename).name == name
+        if (len(entries) == 1 and Path(entries[0].filename).name == target.name
                 and 0 < entries[0].file_size <= 270 * 1024 * 1024):
             with archive.open(entries[0]) as source, target.open("xb") as destination:
                 shutil.copyfileobj(source, destination)
