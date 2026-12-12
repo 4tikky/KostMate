@@ -173,7 +173,7 @@ def publish_checkpoint(source, target, expected):
 
 
 def resume_benchmark_training(yolo, torch, ultralytics, *, bundle, source, local, recovery, runtime, expected,
-                              expected_checkpoint_sha256="", progress=print):
+                              expected_checkpoint_sha256="", progress=print, external_backup=None):
     """Run native Ultralytics resume with validated progress backups in a new recovery directory."""
     if recovery.exists() or source.resolve().is_relative_to(recovery.resolve()) or recovery.resolve().is_relative_to(source.resolve()):
         raise ValueError("Write to a fresh recovery directory outside the original backup.")
@@ -209,6 +209,8 @@ def resume_benchmark_training(yolo, torch, ultralytics, *, bundle, source, local
 
     def save_verified(local_run, destination, status):
         nonlocal last_saved
+        if external_backup is not None:
+            external_backup(local_run, destination, status)
         pointers = {"resume_checkpoint.json", "resume_completed.json"}
         if status == "checkpoint":
             latest = local_run / "weights/last.pt"

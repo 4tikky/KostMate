@@ -630,3 +630,5 @@ Compare frozen V1, fine-tuned YOLO26n and YOLO26s on the same historical subset.
 [Benchmark audit and Colab instructions](docs/phase8b/v1_benchmark_experiment.md)
 
 [Resume the interrupted V2 benchmark run](docs/phase8b/v1_benchmark_experiment.md#resume-the-interrupted-yolo26n-run) from a verified checkpoint in Colab or private Kaggle.
+
+For Kaggle GPU runs, [verify persistent checkpoint backups](docs/phase8b/v1_benchmark_experiment.md#persistent-backups-for-resumed-and-new-runs) before training.

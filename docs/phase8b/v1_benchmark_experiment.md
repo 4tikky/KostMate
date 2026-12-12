@@ -146,3 +146,72 @@ folder. Steps D and E remain optional and disabled during resume.
    `/kaggle/working/KostMate-private/phase8b/benchmark_experiments/<run>/resume_backups/`.
    Save or download that recovery folder privately before discarding the runtime.
    Reattach it as a private checkpoint input on the next attempt if needed.
+
+## Persistent backups for resumed and new runs
+
+The original epoch-12 YOLO26n checkpoint is still the starting point when no
+newer verified version exists. The completed 60-epoch YOLO26n and interrupted
+80-epoch YOLO26s checkpoints from the crashed Kaggle session are reported lost.
+The benchmark directory and its pinned digest stay the same. `/kaggle/working`
+can hold an active run and staging files during one session.
+
+### Dedicated private Kaggle Dataset
+
+1. In Kaggle, create a **new private Dataset** for checkpoint versions. Use a
+   different slug from the benchmark and the epoch-12 Dataset. Seed it with a
+   single file named `checkpoint-target.json` containing exactly this JSON:
+
+   ```json
+   {"purpose": "kostmate_checkpoint_backups", "schema": 1}
+   ```
+
+   Keep the Dataset private, restrict access, and use one training writer at a
+   time. Create a Kaggle API access token in your account settings and add it
+   to Kaggle Notebook Secrets as `KAGGLE_API_TOKEN`. Grant that notebook access.
+2. Run **A**, skip **B**, and run the checkpoint settings cell in **C**. In the
+   **External backup verification and recovery (CPU)** cell choose `kaggle`, set
+   `kaggle_backup_dataset = "owner/dataset-slug"` and `backup_action = "preflight"`.
+   The CPU probe uploads one small version and downloads it again. The private
+   target, marker, exact version and SHA-256 must verify before a Kaggle training
+   cell will run. A GPU is unnecessary for the probe or read-back.
+3. When you choose to train, enable `run_training` in **C**. For the surviving
+   `v2n_finetuned` epoch-12 backup also enable `resume_training`. Each run
+   automatically publishes at epochs divisible by five and at normal
+   completion, including early stopping. The completion package uses the snapshot
+   saved before Ultralytics strips optimizer state. The remote version includes
+   optimizer-backed `last.pt`, `best.pt`, `results.csv`, training settings, runtime and
+   benchmark provenance, and SHA-256 and resume receipts. It excludes data images,
+   credentials, previews, logs and redundant periodic weight files.
+4. Keep the printed version identifiers and SHA-256 receipts. A submission without
+   a clear response is polled and read back instead of immediately submitted again.
+   Upload and read retries are bounded. If persistence cannot be verified, the
+   training callback stops rather than continuing without a remote backup.
+   Older Dataset versions are kept. Use a dedicated Dataset with enough storage
+   for both checkpoints per version and allow for Kaggle's account rate and version
+   limits. The probe uses one version. A full 100-epoch run can use up to 21 training
+   versions including completion. An unverified latest version is safe to leave
+   in place while you restore an earlier verified version.
+5. In a new session, choose `train_model` for either `v2n_finetuned` or
+   `v2s_comparison`, then use `backup_action = "restore"`. Supply
+   `kaggle_recovery_version` for a known version or leave it blank to search tagged
+   backups and scan the last 15 versions for that model. The CPU cell reads back the artifact and checks the
+   archive, file hashes and pinned benchmark. An incomplete version sets the
+   resume source and pins the restored `last.pt` digest. A completion version
+   supplies `best.pt` for validation. If training will continue, run a preflight
+   again in the current session before resuming. After resuming YOLO26n, start a
+   fresh YOLO26s run only if no verified YOLO26s checkpoint is available.
+
+### Verified S3 alternative
+
+If the Kaggle probe cannot pass, provision a dedicated private AWS S3 bucket with
+all four **Block Public Access** controls enabled. Grant the notebook identity
+`GetBucketPublicAccessBlock` and `PutObject`/`GetObject` on its dedicated prefix,
+with no permission to delete checkpoints. Keep AWS credentials in notebook
+Secrets as `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and, for temporary
+credentials, `AWS_SESSION_TOKEN`. Select `backup_backend = "s3"`, set `s3_bucket`,
+`s3_region`, and the chosen prefix, then run the same CPU preflight. The adapter
+uses unique keys, prevents replacement, and retrieves each object by authenticated
+`GetObject` to check the SHA-256. Use the saved key with `s3_recovery_key` to restore,
+or find it in the private prefix using the S3 console. This path still needs
+network access to S3 from the training runtime. A failed probe blocks training in
+Kaggle until a verified external store is available.
