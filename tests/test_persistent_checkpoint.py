@@ -8,8 +8,11 @@ from zipfile import ZipFile
 
 import yaml
 
-from scripts.checkpoint_storage import (MARKER, RECEIPT, TARGET, KaggleCheckpointStore, S3CheckpointStore, save_json)
-from scripts.persistent_checkpoint import FILE_LIMITS, MANIFEST, PersistentCheckpointBackup, restore_bundle
+from scripts.checkpoint_storage import (MARKER, RECEIPT, TARGET, KaggleCheckpointStore, KaggleFailure,
+                                        S3CheckpointStore, save_json)
+from scripts.kaggle_checkpoint_api import read_exact
+from scripts.persistent_checkpoint import (FILE_LIMITS, MANIFEST, PersistentCheckpointBackup,
+                                           package_existing_checkpoint, restore_bundle, retry_publication)
 from scripts.prepare_dataset import digest
 from scripts.v2_benchmark import MODE
 from scripts.v2_benchmark_resume import inspect_resume
@@ -25,9 +28,11 @@ class FakeKaggle(KaggleCheckpointStore):
         self.missed_lists = 0
 
     def api(self, action, *args):
-        if action == "state":
-            return {"version": len(self.versions)}
+        if action in {"state", "diagnose"}:
+            return {"version": len(self.versions), "dataset_status": "ready"}
         if action == "list":
+            if int(args[0]) > len(self.versions):
+                raise KaggleFailure("list: HTTP 404")
             if int(args[0]) > 1 and self.missed_lists > 0:
                 self.missed_lists -= 1
                 raise RuntimeError("not ready")
@@ -148,6 +153,83 @@ class PersistentCheckpointTest(unittest.TestCase):
         _, receipt = store.download(self.root / "backup-recovered", model=local.name)
         self.assertEqual(receipt["location"], prior["location"])
         self.assertEqual(receipt["sha256"], prior["sha256"])
+        saved, = (local.parent / "checkpoint-archives").glob("*e010*.zip")
+        self.assertTrue(saved.with_suffix(".local.json").is_file())
+        store.corrupt_new_version = False
+        retried = retry_publication(store, saved, self.expected, model=local.name, progress=lambda _: None)
+        self.assertEqual(retried["sha256"], digest(saved))
+        self.assertTrue(retried["file"].endswith(".zip.bin"))
+        previous_uploads = store.uploads
+        self.assertEqual(retry_publication(store, saved, self.expected, model=local.name, progress=lambda _: None), retried)
+        self.assertEqual(store.uploads, previous_uploads)
+
+    def test_kaggle_waits_for_delayed_files_with_bounded_backoff_and_diagnostics(self):
+        class DelayedKaggle(FakeKaggle):
+            def __init__(self):
+                super().__init__()
+                self.hidden = 3
+                self.polls, self.pause, self.max_pause = 5, 2, 3
+
+            def api(self, action, *args):
+                if action == "state":
+                    return {"version": 1}
+                if action == "list" and int(args[0]) == 2 and self.hidden:
+                    self.hidden -= 1
+                    raise KaggleFailure("list: HTTP 404")
+                return super().api(action, *args)
+
+        store = DelayedKaggle()
+        logs = []
+        store.progress = logs.append
+        with patch("scripts.checkpoint_storage.time.sleep") as wait:
+            receipt = store.preflight()
+        self.assertEqual([call.args[0] for call in wait.call_args_list], [2, 3, 3])
+        self.assertEqual(sum("HTTP 404" in line for line in logs), 3)
+        self.assertEqual(receipt["location"], "fixture/private-checkpoints/2")
+        report = store.describe(versions=1, version=2)
+        self.assertEqual(report["dataset_status"], "ready")
+        self.assertEqual(report["versions"][0]["checkpoint_receipt"]["sha256"], receipt["sha256"])
+
+    def test_sdk_readback_accepts_only_the_expected_direct_or_wrapped_filename(self):
+        class API:
+            def dataset_download_file(self, reference, name, *, path, **options):
+                self.options = reference, options
+                with ZipFile(Path(path) / (name + ".zip"), "w") as archive:
+                    archive.writestr(name, b"fixture bytes")
+
+        api = API()
+        self.assertEqual(read_exact(api, "fixture/private-checkpoints/4", "artifact.zip.bin", self.root)["transport"], "wrapped")
+        self.assertEqual((self.root / "artifact.zip.bin").read_bytes(), b"fixture bytes")
+        self.assertEqual(api.options[0], "fixture/private-checkpoints/4")
+        self.assertFalse(api.options[1]["unzip"])
+
+        class SignedNameAPI:
+            def dataset_download_file(self, reference, name, *, path, **options):
+                (Path(path) / "download-response").write_bytes(b"receipt body")
+
+        result = read_exact(SignedNameAPI(), "fixture/private-checkpoints/4", "receipt.json", self.root)
+        self.assertEqual(result["transport"], "renamed")
+        self.assertEqual((self.root / "receipt.json").read_bytes(), b"receipt body")
+
+    def test_create_epoch_15_archive_and_pause_for_an_explicit_manual_copy(self):
+        local, config = self.run_folder("v2n_finetuned")
+        self.epoch(local, config, 15, best=12)
+        path, checksum = package_existing_checkpoint(local, self.root / "cpu-packaged", self.expected)
+        self.assertEqual(checksum, digest(path))
+        restored = self.root / "restored" / local.name
+        restore_bundle(path, restored, self.expected)
+        with patch("scripts.v2_benchmark_resume.load_trusted_checkpoint", side_effect=lambda p: json.loads(p.read_text())):
+            resumed, _, _ = inspect_resume(restored, self.expected, local.name, progress=lambda _: None)
+        self.assertEqual(resumed["next_epoch"], 16)
+        prompts = []
+        backup = PersistentCheckpointBackup(None, self.expected, local.name, progress=lambda _: None,
+                                            manual_confirm=lambda file, sha: prompts.append((file, sha)) or sha)
+        backup(local, None, "checkpoint")
+        self.assertEqual(len(prompts), 1)
+        file, sha = prompts[0]
+        self.assertEqual(digest(file), sha)
+        self.assertIsNone(backup.remote)
+        self.assertFalse((local / "reports/external_backup.jsonl").exists())
 
     def test_archive_rejects_extra_files_and_benchmark_mismatch(self):
         store = FakeKaggle()

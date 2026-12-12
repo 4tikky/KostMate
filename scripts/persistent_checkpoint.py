@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from scripts.checkpoint_storage import save_json
+from scripts.checkpoint_storage import ARTIFACT, save_json
 from scripts.common import read_yaml
 from scripts.prepare_dataset import digest
 from scripts.v2_benchmark import MODE
@@ -127,14 +127,60 @@ def restore_bundle(archive_path, output, expected, *, model=None):
     return receipt
 
 
+def local_archive(stage, directory, record, *, completed):
+    directory.mkdir(parents=True, exist_ok=True)
+    model, epoch = record["experiment"], record["completed_epochs"]
+    artifact = directory / f"recovery-{model}-e{epoch:03d}-{uuid4().hex}.zip"
+    # Publish the local path only after verifying the archive and its internal file hashes.
+    with tempfile.TemporaryDirectory(prefix=".local-checkpoint-", dir=directory) as temporary:
+        pending = Path(temporary) / artifact.name
+        pack_snapshot(stage, pending, record, completed=completed)
+        restore_bundle(pending, Path(temporary) / "verification", record["benchmark_sha256"], model=model)
+        checksum = digest(pending)
+        pending.rename(artifact)
+    save_json(artifact.with_suffix(".local.json"), dict(file=artifact.name, sha256=checksum,
+                                                       status="local_verified_only", completed_epochs=epoch))
+    return artifact, checksum
+
+
+def package_existing_checkpoint(local, output, expected, *, completed=False):
+    """Package an existing optimizer-backed run without invoking the trainer."""
+    if local.name not in MODELS:
+        raise ValueError("Point to the existing v2n_finetuned or v2s_comparison run folder.")
+    with tempfile.TemporaryDirectory(prefix=".existing-checkpoint-") as temporary:
+        stage = Path(temporary)
+        record = take_snapshot(local, stage, expected)
+        return local_archive(stage, output, record, completed=completed)
+
+
+def retry_publication(store, artifact, expected, *, model=None, progress=print):
+    if not ARTIFACT.fullmatch(artifact.name) or not artifact.name.endswith((".zip", ".zip.bin")):
+        raise ValueError("Choose the saved recovery archive with its original filename.")
+    with tempfile.TemporaryDirectory(prefix=".retry-checkpoint-") as temporary:
+        restore_bundle(artifact, Path(temporary) / "verified", expected, model=model)
+    checksum = digest(artifact)
+    sidecar = artifact.with_suffix(".local.json")
+    if sidecar.exists() and load_json(sidecar).get("sha256") != checksum:
+        raise ValueError("The saved archive differs from its local SHA-256 receipt.")
+    progress(f"Locally verified archive for retry: {artifact} (SHA-256 {checksum}).")
+    result = getattr(store, "retry", store.publish)(artifact)
+    if result["sha256"] != checksum:
+        raise ValueError("Remote publication receipt differs from the local archive.")
+    progress(f"External publication verified: {result['location']} (SHA-256 {checksum}).")
+    return result
+
+
 class PersistentCheckpointBackup:
     """Hold the latest optimizer-backed snapshot locally and publish only at the configured milestones."""
 
-    def __init__(self, store, expected, model, *, progress=print):
-        if not store.verified or model not in MODELS:
+    def __init__(self, store, expected, model, *, progress=print, manual_confirm=None):
+        if model not in MODELS or (store is None and manual_confirm is None) or (store is not None and not store.verified):
             raise ValueError("Pass the external backup preflight before starting training.")
+        if store is not None and manual_confirm is not None:
+            raise ValueError("Choose either external publishing or manual checkpoint pauses.")
         self.store, self.expected, self.model = store, expected, model
         self.progress = progress
+        self.manual_confirm = manual_confirm
         self.snapshot = None
         self.record = None
         self.remote = None
@@ -171,11 +217,23 @@ class PersistentCheckpointBackup:
 
     def publish(self, local, *, completed):
         epoch = self.record["completed_epochs"]
-        with tempfile.TemporaryDirectory(prefix=".packed-checkpoint-", dir=self.snapshot.parent) as temporary:
-            artifact = Path(temporary) / f"recovery-{self.model}-e{epoch:03d}-{uuid4().hex}.zip"
-            pack_snapshot(self.snapshot, artifact, self.record, completed=completed)
+        artifact, checksum = local_archive(self.snapshot, local.parent / "checkpoint-archives", self.record, completed=completed)
+        self.progress(f"Local archive verified: {artifact} (SHA-256 {checksum}). External persistence is pending.")
+        if self.manual_confirm is not None:
+            self.progress("Manual backup pause. Download this archive to off-runtime storage and verify its SHA-256.")
+            if self.manual_confirm(artifact, checksum) != checksum:
+                raise RuntimeError(f"Manual backup was not confirmed. Local archive retained: {artifact}")
+            self.progress("User confirmed the manual copy. External persistence was not verified by the notebook.")
+            return
+        try:
             self.progress(f"Uploading {self.model} epoch {epoch} ({artifact.stat().st_size / 2**20:.1f} MiB).")
-            self.remote = self.store.publish(artifact)
+            remote = self.store.publish(artifact)
+            if remote["sha256"] != checksum:
+                raise ValueError("Remote publication receipt differs from the local archive.")
+            self.remote = remote
+        except Exception:
+            self.progress(f"External backup unverified. Local archive retained for download or CPU retry: {artifact}")
+            raise
         status = "completed" if completed else "periodic"
         with (local / "reports/external_backup.jsonl").open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(dict(self.remote, experiment=self.model, completed_epochs=epoch, status=status)) + "\n")

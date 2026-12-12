@@ -209,8 +209,6 @@ def resume_benchmark_training(yolo, torch, ultralytics, *, bundle, source, local
 
     def save_verified(local_run, destination, status):
         nonlocal last_saved
-        if external_backup is not None:
-            external_backup(local_run, destination, status)
         pointers = {"resume_checkpoint.json", "resume_completed.json"}
         if status == "checkpoint":
             latest = local_run / "weights/last.pt"
@@ -242,6 +240,8 @@ def resume_benchmark_training(yolo, torch, ultralytics, *, bundle, source, local
             sync_experiment(local_run, destination, exclude=skip_weights | pointers)
             write_json(destination / "resume_completed.json", dict(completed_epochs=last_saved, experiment=local.name,
                                                                       benchmark_sha256=expected))
+        if external_backup is not None:
+            external_backup(local_run, destination, status)
 
     train_experiment(model_factory, logging.getLogger("kostmate-benchmark"), local, recovery, checkpoint, data_yaml,
                      config, backup_handler=save_verified)

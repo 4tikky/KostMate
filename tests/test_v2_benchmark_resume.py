@@ -124,13 +124,23 @@ class BenchmarkResumeTest(unittest.TestCase):
 
         cuda = SimpleNamespace(is_available=lambda: True)
         source_hash = digest(self.source / "weights/last.pt")
+        published = []
+
+        def external_failure_after_local_save(local, destination, status):
+            if status == "checkpoint":
+                receipt = json.loads((destination / "resume_checkpoint.json").read_text())
+                self.assertEqual(receipt["completed_epochs"], 13)
+                self.assertEqual(receipt["last_sha256"], digest(destination / "weights/last.pt"))
+                published.append(receipt["completed_epochs"])
+
         with patch("scripts.v2_benchmark_resume.environment_info", return_value={"ultralytics": self.version}), \
                 patch("scripts.v2_benchmark_resume.development_runtime", return_value=(self.base / "data.yaml", {})):
             with self.assertRaisesRegex(RuntimeError, "GPU disconnected"):
                 resume_benchmark_training(FakeYOLO, SimpleNamespace(cuda=cuda), SimpleNamespace(__version__=self.version),
                                           bundle=self.base / "bundle", source=self.source, local=self.local,
                                           recovery=self.recovery, runtime=self.base / "data", expected=self.pinned,
-                                          progress=lambda _: None)
+                                          progress=lambda _: None, external_backup=external_failure_after_local_save)
+        self.assertEqual(published, [13])
         self.assertEqual(digest(self.source / "weights/last.pt"), source_hash)
         self.assertEqual(json.loads((self.recovery / "weights/last.pt").read_text())["epoch"], 12)
         receipt = json.loads((self.recovery / "resume_checkpoint.json").read_text())

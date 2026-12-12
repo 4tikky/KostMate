@@ -215,3 +215,59 @@ uses unique keys, prevents replacement, and retrieves each object by authenticat
 or find it in the private prefix using the S3 console. This path still needs
 network access to S3 from the training runtime. A failed probe blocks training in
 Kaggle until a verified external store is available.
+
+## Recover from the epoch-15 Kaggle verification failure
+
+The interrupted YOLO26n run reported 15 completed epochs and a 45.4 MiB archive.
+The old notebook's generic error does not establish whether Kaggle accepted the
+version, processed the archive into files, or failed during exact-version
+read-back. Preserve the surviving trainer directory and any downloaded copies.
+The original epoch-12 checkpoints and benchmark remain separate. Skip B.
+
+1. Open Notebook 07 and run A and the settings cell in C. Use the CPU backup
+   cell with `backup_action = "diagnose"` and the same private Dataset slug.
+   Optionally set `kaggle_recovery_version` to inspect one specific version.
+   The cell lists each requested version's files, processing status where
+   available, and the checkpoint receipt. A listed receipt alone is not a
+   verified attachment. Use `restore` to download and verify its archive.
+2. If the epoch-15 ZIP still exists, set `backup_action = "retry"` and enter
+   its path in `local_checkpoint_archive`. The cell verifies the existing
+   archive and reuses its identity. It checks matching remote versions before
+   it submits another version. The local ZIP stays in place throughout.
+3. If the old release removed the temporary ZIP, use `backup_action = "package"`
+   and set `local_checkpoint_dir` to the surviving **trainer** `v2n_finetuned`
+   directory. For a resumed Kaggle run, look under
+   `/kaggle/working/kostmate-runs/<benchmark>/resume/<attempt>/v2n_finetuned`.
+   It must contain `weights/last.pt`, `weights/best.pt`, `results.csv` and the
+   `reports/` provenance. An earlier recovery directory can contain epoch 14
+   because the old hook attempted upload first. The CPU package cell validates
+   the checkpoint and prints the archive path and SHA-256. Use that path for
+   `retry`, or download it before leaving Kaggle. If only an earlier valid
+   checkpoint survives, use its recorded epoch.
+4. Run C's CPU inspection with `resume_source_override` pointing to the verified
+   epoch-15 directory, or use `restore` to set the source from the verified remote
+   version. If 15 completed rows match `last.pt`, training starts at epoch 16 of
+   100 when explicitly enabled later. Keep the epoch-12 source as a fallback.
+
+Automatic publication transfers the recovery ZIP as an opaque `.zip.bin` file
+and reads the exact requested version. The local archive remains a regular ZIP.
+Each failed poll logs the version, phase and sanitized cause. Polling defaults to
+30 attempts with an initial 10-second wait that grows to a maximum of 60 seconds.
+Adjust `kaggle_poll_attempts`, `kaggle_initial_wait_seconds` and
+`kaggle_max_wait_seconds` in C's CPU cell. A version seen in a Dataset listing
+still needs validated byte-for-byte read-back. Failed uploads leave the verified
+local archive and its `.local.json` SHA-256 receipt in `checkpoint-archives/`,
+alongside the trainer or under the run folder for CPU packaging.
+
+### Explicit manual backup mode
+
+Use `manual_backup_mode = True` in the training cell only in an interactive
+session where you can download files while the cell waits. Every five completed
+epochs and at normal completion, the notebook pauses with a verified local ZIP.
+Download it from the link or the Kaggle file pane to off-runtime storage. Check
+the downloaded file's SHA-256 and enter it to continue. If you cannot download
+it, keep the cell paused or stop and retain the archive before ending the
+runtime. Kaggle session loss can still erase any local-only copy. The notebook
+records manual artifacts as locally verified and does not mark them externally
+verified. Automatic Kaggle and S3 publication remain available when their probe
+passes.
