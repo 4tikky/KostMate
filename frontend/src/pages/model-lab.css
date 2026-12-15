@@ -1,0 +1,18 @@
+.lab-controls, .lab-panel { display: grid; align-content: start; gap: 12px; padding: 16px; min-width: 0; margin-bottom: 16px; }
+.lab-inputs, .lab-grid { display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lab-inputs label { display: grid; align-content: start; gap: 6px; font-weight: 600; min-width: 0; }
+.lab-inputs input { min-width: 0; width: 100%; }
+.lab-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.lab-choice { display: flex; align-items: center; gap: 5px; }
+.lab-actions button[aria-pressed="true"] { border-color: var(--sage); background: #e3ebdb; }
+.lab-photo { position: relative; background: rgb(114, 114, 114); overflow: hidden; border-radius: 10px; }
+.lab-photo img { display: block; width: 100%; height: auto; }
+.lab-box { position: absolute; outline: 2px solid #e4ff81; }
+.lab-box span { position: absolute; left: 0; top: 0; background: #253326; color: #fff;
+  padding: 2px 3px; font-size: .70rem; width: max-content; max-width: 110px; overflow-wrap: anywhere; }
+.lab-timing { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; font-size: .85rem; }
+.lab-timing dd { margin: 0; }
+.lab-detections { padding-left: 18px; max-height: 130px; overflow-y: auto; }
+.lab-controls code { overflow-wrap: anywhere; }
+@media (max-width: 640px) { .lab-inputs, .lab-grid { grid-template-columns: minmax(0, 1fr); } }
+.lab-controls fieldset { min-width: 0; }

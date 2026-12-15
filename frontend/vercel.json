@@ -13,6 +13,7 @@
   "rewrites": [
     { "source": "/dashboard", "destination": "/index.html" },
     { "source": "/scan", "destination": "/index.html" },
+    { "source": "/model-lab", "destination": "/index.html" },
     { "source": "/inventory", "destination": "/index.html" },
     { "source": "/expiry", "destination": "/index.html" },
     { "source": "/shopping-list", "destination": "/index.html" },

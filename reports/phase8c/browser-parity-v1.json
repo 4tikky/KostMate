@@ -1,0 +1,893 @@
+{
+  "schema": 1,
+  "python_ort": "1.32.0",
+  "browser_provider": "wasm",
+  "input_shape": [
+    1,
+    3,
+    640,
+    640
+  ],
+  "output_shape": [
+    1,
+    1000,
+    6
+  ],
+  "matching_iou": 0.5,
+  "required_matched_iou": 0.99,
+  "max_score_delta": 0.001,
+  "scope": "controlled diagnostic images, no accuracy claims",
+  "untested_models": [
+    "v2n_finetuned",
+    "v2s_comparison"
+  ],
+  "passed_measured_cases": true,
+  "all_models_measured": false,
+  "comparisons": [
+    {
+      "case": "square_jpg",
+      "image_sha256": "2cdc600db852b3c9fca774b63821d9c9072042b4815fe0d9bc872c8d57416fda",
+      "input_tensor_sha256": "8111a8d8cfa9e88fafdec5d1b366bff5c5c62a522d9ca92364a56d1d6fe6f6d4",
+      "model": "v1_baseline",
+      "model_sha256": "82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff",
+      "chromium": "156.0.8078.79",
+      "transform": {
+        "width": 640,
+        "height": 640,
+        "scale": 1,
+        "resizedWidth": 640,
+        "resizedHeight": 640,
+        "left": 0,
+        "top": 0
+      },
+      "thresholds": {
+        "0.1": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.292404174804688,
+                295.96514892578125,
+                254.48292541503906,
+                507.96173095703125
+              ],
+              "score": 0.8248538374900818
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.292404174804688,
+                295.96514892578125,
+                254.48297119140622,
+                507.96173095703125
+              ],
+              "score": 0.8248541355133057
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999998133029026,
+              "score_abs_difference": 2.980232238769531e-07,
+              "max_coordinate_abs_difference_px": 4.577636715907829e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.15": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.292404174804688,
+                295.96514892578125,
+                254.48292541503906,
+                507.96173095703125
+              ],
+              "score": 0.8248538374900818
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.292404174804688,
+                295.96514892578125,
+                254.48297119140622,
+                507.96173095703125
+              ],
+              "score": 0.8248541355133057
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999998133029026,
+              "score_abs_difference": 2.980232238769531e-07,
+              "max_coordinate_abs_difference_px": 4.577636715907829e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.25": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.292404174804688,
+                295.96514892578125,
+                254.48292541503906,
+                507.96173095703125
+              ],
+              "score": 0.8248538374900818
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.292404174804688,
+                295.96514892578125,
+                254.48297119140622,
+                507.96173095703125
+              ],
+              "score": 0.8248541355133057
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999998133029026,
+              "score_abs_difference": 2.980232238769531e-07,
+              "max_coordinate_abs_difference_px": 4.577636715907829e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.5": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.292404174804688,
+                295.96514892578125,
+                254.48292541503906,
+                507.96173095703125
+              ],
+              "score": 0.8248538374900818
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.292404174804688,
+                295.96514892578125,
+                254.48297119140622,
+                507.96173095703125
+              ],
+              "score": 0.8248541355133057
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999998133029026,
+              "score_abs_difference": 2.980232238769531e-07,
+              "max_coordinate_abs_difference_px": 4.577636715907829e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        }
+      },
+      "raw": {
+        "ranked_coordinates": {
+          "shape": [
+            1,
+            1000,
+            4
+          ],
+          "max_abs": 635.8347778320312,
+          "mean_abs": 151.31094360351562,
+          "differing_elements": 3378,
+          "elements": 4000
+        },
+        "ranked_scores": {
+          "shape": [
+            1,
+            1000
+          ],
+          "max_abs": 2.980232238769531e-07,
+          "mean_abs": 2.6643276029858498e-08,
+          "differing_elements": 657,
+          "elements": 1000
+        },
+        "ranked_class_id_mismatches": 585,
+        "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+      }
+    },
+    {
+      "case": "square_png",
+      "image_sha256": "cc1e0b0603f4a0e8af74c54892873f4a11acc770f9f93368e447d001205a8a9c",
+      "input_tensor_sha256": "f7fbd69341f8915552eda0d7bb91428ed54423c2abe8bb7a9f7b1e168a796082",
+      "model": "v1_baseline",
+      "model_sha256": "82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff",
+      "chromium": "156.0.8078.79",
+      "transform": {
+        "width": 640,
+        "height": 640,
+        "scale": 1,
+        "resizedWidth": 640,
+        "resizedHeight": 640,
+        "left": 0,
+        "top": 0
+      },
+      "thresholds": {
+        "0.1": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.188140869140625,
+                296.5050048828125,
+                251.055419921875,
+                507.4719543457031
+              ],
+              "score": 0.8343424201011658
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.188156127929688,
+                296.5050048828125,
+                251.055419921875,
+                507.471923828125
+              ],
+              "score": 0.8343423008918762
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999997922568322,
+              "score_abs_difference": 1.1920928955078125e-07,
+              "max_coordinate_abs_difference_px": 3.0517578125e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.15": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.188140869140625,
+                296.5050048828125,
+                251.055419921875,
+                507.4719543457031
+              ],
+              "score": 0.8343424201011658
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.188156127929688,
+                296.5050048828125,
+                251.055419921875,
+                507.471923828125
+              ],
+              "score": 0.8343423008918762
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999997922568322,
+              "score_abs_difference": 1.1920928955078125e-07,
+              "max_coordinate_abs_difference_px": 3.0517578125e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.25": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.188140869140625,
+                296.5050048828125,
+                251.055419921875,
+                507.4719543457031
+              ],
+              "score": 0.8343424201011658
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.188156127929688,
+                296.5050048828125,
+                251.055419921875,
+                507.471923828125
+              ],
+              "score": 0.8343423008918762
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999997922568322,
+              "score_abs_difference": 1.1920928955078125e-07,
+              "max_coordinate_abs_difference_px": 3.0517578125e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.5": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.188140869140625,
+                296.5050048828125,
+                251.055419921875,
+                507.4719543457031
+              ],
+              "score": 0.8343424201011658
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                9.188156127929688,
+                296.5050048828125,
+                251.055419921875,
+                507.471923828125
+              ],
+              "score": 0.8343423008918762
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999997922568322,
+              "score_abs_difference": 1.1920928955078125e-07,
+              "max_coordinate_abs_difference_px": 3.0517578125e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        }
+      },
+      "raw": {
+        "ranked_coordinates": {
+          "shape": [
+            1,
+            1000,
+            4
+          ],
+          "max_abs": 639.9812622070312,
+          "mean_abs": 154.9074249267578,
+          "differing_elements": 3436,
+          "elements": 4000
+        },
+        "ranked_scores": {
+          "shape": [
+            1,
+            1000
+          ],
+          "max_abs": 1.4901161193847656e-07,
+          "mean_abs": 2.5987624496792705e-08,
+          "differing_elements": 617,
+          "elements": 1000
+        },
+        "ranked_class_id_mismatches": 608,
+        "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+      }
+    },
+    {
+      "case": "transparent_png",
+      "image_sha256": "7ba27beb52d44902e4d1e89d9fada50baf2706acea824a22cf32880e80317ac0",
+      "input_tensor_sha256": "785150422f8ea72ab69f5bfc37a9f93e3df5239ff095260bd66d9872b678e37f",
+      "model": "v1_baseline",
+      "model_sha256": "82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff",
+      "chromium": "156.0.8078.79",
+      "transform": {
+        "width": 777,
+        "height": 517,
+        "scale": 0.8236808236808236,
+        "resizedWidth": 640,
+        "resizedHeight": 426,
+        "left": 0,
+        "top": 107
+      },
+      "thresholds": {
+        "0.1": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                147.75514221191406,
+                234.81320190429688,
+                320.50115966796875,
+                397.7718200683594
+              ],
+              "score": 0.756614089012146
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                147.7551353573799,
+                234.8132034301758,
+                320.50116262435915,
+                397.7718243598938
+              ],
+              "score": 0.7566134929656982
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.999999907507365,
+              "score_abs_difference": 5.960464477539062e-07,
+              "max_coordinate_abs_difference_px": 6.854534149169922e-06
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.15": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                147.75514221191406,
+                234.81320190429688,
+                320.50115966796875,
+                397.7718200683594
+              ],
+              "score": 0.756614089012146
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                147.7551353573799,
+                234.8132034301758,
+                320.50116262435915,
+                397.7718243598938
+              ],
+              "score": 0.7566134929656982
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.999999907507365,
+              "score_abs_difference": 5.960464477539062e-07,
+              "max_coordinate_abs_difference_px": 6.854534149169922e-06
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.25": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                147.75514221191406,
+                234.81320190429688,
+                320.50115966796875,
+                397.7718200683594
+              ],
+              "score": 0.756614089012146
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                147.7551353573799,
+                234.8132034301758,
+                320.50116262435915,
+                397.7718243598938
+              ],
+              "score": 0.7566134929656982
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.999999907507365,
+              "score_abs_difference": 5.960464477539062e-07,
+              "max_coordinate_abs_difference_px": 6.854534149169922e-06
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.5": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                147.75514221191406,
+                234.81320190429688,
+                320.50115966796875,
+                397.7718200683594
+              ],
+              "score": 0.756614089012146
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                147.7551353573799,
+                234.8132034301758,
+                320.50116262435915,
+                397.7718243598938
+              ],
+              "score": 0.7566134929656982
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.999999907507365,
+              "score_abs_difference": 5.960464477539062e-07,
+              "max_coordinate_abs_difference_px": 6.854534149169922e-06
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        }
+      },
+      "raw": {
+        "ranked_coordinates": {
+          "shape": [
+            1,
+            1000,
+            4
+          ],
+          "max_abs": 620.0194091796875,
+          "mean_abs": 150.08364868164062,
+          "differing_elements": 3448,
+          "elements": 4000
+        },
+        "ranked_scores": {
+          "shape": [
+            1,
+            1000
+          ],
+          "max_abs": 5.960464477539062e-07,
+          "mean_abs": 2.7060508500653668e-08,
+          "differing_elements": 651,
+          "elements": 1000
+        },
+        "ranked_class_id_mismatches": 648,
+        "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+      }
+    },
+    {
+      "case": "wide_png",
+      "image_sha256": "99efba11d8f80c7c398d03dd8d80dd36bdc89f6e48bcdb871452a6caba11a821",
+      "input_tensor_sha256": "d5aeb35b78541676c940303961a9aedb5bab5b962c48eb5aec328614ddb4d6ab",
+      "model": "v1_baseline",
+      "model_sha256": "82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff",
+      "chromium": "156.0.8078.79",
+      "transform": {
+        "width": 777,
+        "height": 517,
+        "scale": 0.8236808236808236,
+        "resizedWidth": 640,
+        "resizedHeight": 426,
+        "left": 0,
+        "top": 107
+      },
+      "thresholds": {
+        "0.1": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                15.227892875671387,
+                236.6320037841797,
+                284.8788757324219,
+                406.41375732421875
+              ],
+              "score": 0.7340821027755737
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                15.227873897552492,
+                236.63200006484988,
+                284.878869009018,
+                406.41375746726993
+              ],
+              "score": 0.7340818643569946
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999998819368829,
+              "score_abs_difference": 2.384185791015625e-07,
+              "max_coordinate_abs_difference_px": 1.897811889506329e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.15": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                15.227892875671387,
+                236.6320037841797,
+                284.8788757324219,
+                406.41375732421875
+              ],
+              "score": 0.7340821027755737
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                15.227873897552492,
+                236.63200006484988,
+                284.878869009018,
+                406.41375746726993
+              ],
+              "score": 0.7340818643569946
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999998819368829,
+              "score_abs_difference": 2.384185791015625e-07,
+              "max_coordinate_abs_difference_px": 1.897811889506329e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.25": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                15.227892875671387,
+                236.6320037841797,
+                284.8788757324219,
+                406.41375732421875
+              ],
+              "score": 0.7340821027755737
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                15.227873897552492,
+                236.63200006484988,
+                284.878869009018,
+                406.41375746726993
+              ],
+              "score": 0.7340818643569946
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999998819368829,
+              "score_abs_difference": 2.384185791015625e-07,
+              "max_coordinate_abs_difference_px": 1.897811889506329e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        },
+        "0.5": {
+          "python_count": 1,
+          "browser_count": 1,
+          "python": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                15.227892875671387,
+                236.6320037841797,
+                284.8788757324219,
+                406.41375732421875
+              ],
+              "score": 0.7340821027755737
+            }
+          ],
+          "browser": [
+            {
+              "class_id": 1,
+              "class_name": "banana",
+              "xyxy_px": [
+                15.227873897552492,
+                236.63200006484988,
+                284.878869009018,
+                406.41375746726993
+              ],
+              "score": 0.7340818643569946
+            }
+          ],
+          "python_clipped_degenerate": 0,
+          "matches": [
+            {
+              "a_index": 0,
+              "b_index": 0,
+              "class_id": 1,
+              "iou": 0.9999998819368829,
+              "score_abs_difference": 2.384185791015625e-07,
+              "max_coordinate_abs_difference_px": 1.897811889506329e-05
+            }
+          ],
+          "unmatched_a": [],
+          "unmatched_b": []
+        }
+      },
+      "raw": {
+        "ranked_coordinates": {
+          "shape": [
+            1,
+            1000,
+            4
+          ],
+          "max_abs": 629.5158081054688,
+          "mean_abs": 148.82240295410156,
+          "differing_elements": 3451,
+          "elements": 4000
+        },
+        "ranked_scores": {
+          "shape": [
+            1,
+            1000
+          ],
+          "max_abs": 2.384185791015625e-07,
+          "mean_abs": 2.732872950161891e-08,
+          "differing_elements": 677,
+          "elements": 1000
+        },
+        "ranked_class_id_mismatches": 598,
+        "note": "Rank comparisons include low scores and are sensitive to TopK ordering and ties."
+      }
+    }
+  ],
+  "failures": []
+}

@@ -6,7 +6,7 @@ const vercel = JSON.parse(readFileSync('vercel.json', 'utf8')) as {
   rewrites: { source: string; destination: string }[]
 }
 const routes = [
-  '/', '/dashboard', '/scan', '/inventory', '/expiry', '/shopping-list', '/settings', '/about',
+  '/', '/dashboard', '/scan', '/model-lab', '/inventory', '/expiry', '/shopping-list', '/settings', '/about',
   '/account', '/login', '/register', '/auth/callback', '/forgot-password', '/reset-password',
 ]
 const model = '/models/kostmate-yolo26n.onnx'

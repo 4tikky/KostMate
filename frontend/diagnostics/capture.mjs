@@ -6,8 +6,10 @@ import { spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from '@playwright/test'
 
-const [manifestPath, outputDir] = process.argv.slice(2)
-if (!manifestPath || !outputDir) throw new Error('Usage: node diagnostics/capture.mjs MANIFEST BROWSER_OUTPUT_DIR')
+const [manifestPath, outputDir, mode, packagePath] = process.argv.slice(2)
+if (!manifestPath || !outputDir || mode && mode !== '--model-lab') {
+  throw new Error('Usage: node diagnostics/capture.mjs MANIFEST BROWSER_OUTPUT_DIR [--model-lab [VERIFIED_PACKAGE]]')
+}
 const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
 const assets = resolve(dirname(manifestPath), 'images')
 const output = resolve(outputDir)
@@ -44,9 +46,33 @@ try {
     if (!item || item.image !== basename(item.image)) return route.fulfill({ status: 404 })
     return route.fulfill({ path: resolve(assets, item.image) })
   })
+  if (mode && packagePath) {
+    const names = new Set(['model-lab-receipt.json', 'v2n_finetuned.onnx', 'v2s_comparison.onnx'])
+    await page.route(origin + '/__lab_model/*', route => {
+      const name = new URL(route.request().url()).pathname.split('/').at(-1)
+      if (!names.has(name)) return route.fulfill({ status: 404 })
+      return route.fulfill({ path: resolve(packagePath, name) })
+    })
+  }
   await page.goto(origin + '/__diagnostics')
   for (const item of manifest.cases) {
     if (!/^[\w-]+$/.test(item.id)) throw new Error('Invalid case ID')
+    if (mode) {
+      const result = await page.evaluate(async ({ id, hasV2 }) => {
+        const probe = await import('/diagnostics/lab-probe.ts')
+        return probe.captureLab('/__diagnostic_image/' + id, hasV2)
+      }, { id: item.id, hasV2: Boolean(packagePath) })
+      if (result.imageSha256 !== item.sha256) throw new Error('Browser image bytes differ from the manifest.')
+      await writeFile(resolve(output, item.id + '.input.f32'), Buffer.from(result.tensor, 'base64'))
+      for (const model of result.predictions) {
+        await writeFile(resolve(output, item.id + '.' + model.id + '.output.f32'), Buffer.from(model.output, 'base64'))
+        delete model.output
+      }
+      delete result.tensor
+      await writeFile(resolve(output, item.id + '.json'), JSON.stringify({ ...result, chromium: browser.version(), provider: 'wasm' }) + '\n')
+      console.log('Captured Model Lab input and outputs for ' + item.id)
+      continue
+    }
     const { tensor, output: raw, ...result } = await page.evaluate(async (id) => {
       const probe = await import('/diagnostics/probe.ts')
       return probe.capture('/__diagnostic_image/' + id)

@@ -1,0 +1,50 @@
+{
+  "sha256": "82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff",
+  "size_bytes": 9826839,
+  "architecture": "YOLO26n",
+  "opset": 17,
+  "inputs": [
+    {
+      "name": "images",
+      "shape": [
+        1,
+        3,
+        640,
+        640
+      ],
+      "dtype": "tensor(float)"
+    }
+  ],
+  "outputs": [
+    {
+      "name": "output0",
+      "shape": [
+        1,
+        1000,
+        6
+      ],
+      "dtype": "tensor(float)"
+    }
+  ],
+  "postprocessing": "end_to_end_no_external_nms",
+  "classes": [
+    "apple",
+    "banana",
+    "bread",
+    "egg",
+    "lipstick",
+    "milk",
+    "moisturizer",
+    "rice",
+    "serum",
+    "shampoo",
+    "sunscreen",
+    "toothbrush"
+  ],
+  "graph_has_topk": true,
+  "graph_has_nms": false,
+  "author": "Ultralytics",
+  "license": "AGPL-3.0 License (https://ultralytics.com/license)",
+  "exporter_version": "8.4.231",
+  "independent_phase3_report_checked": false
+}

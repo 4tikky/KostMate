@@ -1,4 +1,4 @@
-import { StrictMode } from 'react'
+import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import '@fontsource/inter/latin-400.css'
@@ -21,6 +21,8 @@ import { Shopping } from './pages/Shopping'
 import { AuthProvider, Workspace } from './auth'
 import { Account, AuthForm, EmailCallback } from './pages/Account'
 
+const ModelLab = lazy(() => import('./pages/ModelLab').then(module => ({ default: module.ModelLab })))
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode><BrowserRouter><AuthProvider><Workspace><Routes>
     <Route path="/" element={<Landing />} />
@@ -32,6 +34,7 @@ createRoot(document.getElementById('root')!).render(
     <Route element={<Layout />}>
       <Route path="/account" element={<Account />} />
       <Route path="/dashboard" element={<Dashboard />} />
+      <Route path="/model-lab" element={<Suspense fallback={<p role="status">Loading Model Comparison Lab…</p>}><ModelLab /></Suspense>} />
       <Route path="/scan" element={<Scanner />} />
       <Route path="/inventory" element={<Inventory />} />
       <Route path="/expiry" element={<Expiry />} />
