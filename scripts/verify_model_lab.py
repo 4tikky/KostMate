@@ -13,6 +13,12 @@ from scripts.verify_browser_model import verify
 BENCHMARK = "f19a2394aaa257d7f367ddcf0bd9cf8e25cf1c30c10bc2b21f78950cb42ca82e"
 MODELS = ("v2n_finetuned", "v2s_comparison")
 V1 = "82c082c75af022900525d260f1e5b6764ae58fcff1181044440ca6266281f3ff"
+PHASE8C_SELECTION = "497da31f17ca51bb597a59ab483d4269a41a0c058c2c4479f0e8fc147c67d8a5"
+PHASE8C_CHECKPOINTS = {
+    MODELS[0]: "bd340114637e94a3b251cf3c6f4d372d2b288a90188cc9413a123bf77aa53f7c",
+    MODELS[1]: "ed072dbcfcd223ade8be6f30d902f54d2cf957b49e39a332f11dc5dafdb695c9",
+}
+PARITY_EVIDENCE = ("parity_results.json", "raw_parity_results.json")
 
 
 def read_json(path):
@@ -23,7 +29,7 @@ def is_hash(value):
     return isinstance(value, str) and re.fullmatch(r"[a-f0-9]{64}", value) is not None
 
 
-def verify_package(package, selection_path, selection_sha):
+def verify_package(package, selection_path, selection_sha, *, checkpoint_pins=None):
     selection = read_json(selection_path)
     declared = selection.pop("sha256", None)
     if (not is_hash(selection_sha) or declared != selection_sha
@@ -44,6 +50,8 @@ def verify_package(package, selection_path, selection_sha):
         if (not isinstance(record, dict) or not is_hash(frozen_hash) or checkpoint.get("split") != "val"
                 or checkpoint.get("benchmark_sha256") != BENCHMARK or checkpoint.get("mode") != MODE):
             raise ValueError(f"Missing export or frozen validation checkpoint evidence for {model}.")
+        if checkpoint_pins is not None and frozen_hash != checkpoint_pins[model]:
+            raise ValueError(f"Frozen selection checkpoint SHA-256 differs from the original {model} pin.")
         output_hashes = [record[key] for key in ("onnx_sha256", "sha256") if key in record]
         checkpoint_hashes = [record[key] for key in ("checkpoint_sha256", "best_pt_sha256") if key in record]
         graph = package / f"{model}.onnx"
@@ -60,18 +68,45 @@ def verify_package(package, selection_path, selection_sha):
     if len({item["sha256"] for item in verified.values()}) != len(MODELS):
         raise ValueError("The V2 ONNX files have identical hashes.")
     evidence = {name: digest(package / name) for name in
-                ("export_receipt.json", "parity_results.json", "raw_parity_results.json") if (package / name).is_file()}
+                ("export_receipt.json", *PARITY_EVIDENCE) if (package / name).is_file()}
     return dict(schema=1, benchmark_sha256=BENCHMARK, selection_sha256=selection_sha,
                 selected_v2=selection["selected_v2"], models=verified, evidence_sha256=evidence)
+
+
+def verify_phase8c(package):
+    selection = package / "selection.json"
+    benchmark = package / "benchmark_comparison.json"
+    required = [*(package / f"{name}.onnx" for name in MODELS), package / "export_receipt.json",
+                *(package / name for name in PARITY_EVIDENCE), selection, benchmark]
+    missing = [str(path) for path in required if not path.is_file()]
+    if missing:
+        raise FileNotFoundError("Required Phase 8C files:\n" + "\n".join(missing))
+    historical = read_json(benchmark)
+    if (historical.get("benchmark_sha256") != BENCHMARK or historical.get("selection_sha256") != PHASE8C_SELECTION
+            or historical.get("validation_selected_v2") != MODELS[1]
+            or historical.get("scope") != "Historical V1 benchmark, shared eligible subset"
+            or set(historical.get("benchmark_test_metrics", {})) != {"v1_baseline", *MODELS}):
+        raise ValueError("benchmark_comparison.json does not describe the pinned historical experiment.")
+    for name in PARITY_EVIDENCE:
+        read_json(package / name)
+    receipt = verify_package(package, selection, PHASE8C_SELECTION, checkpoint_pins=PHASE8C_CHECKPOINTS)
+    receipt["evidence_sha256"].update({selection.name: digest(selection), benchmark.name: digest(benchmark)})
+    return receipt
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", type=Path)
-    parser.add_argument("--selection", required=True, type=Path)
-    parser.add_argument("--selection-sha256", required=True)
+    parser.add_argument("--selection", type=Path)
+    parser.add_argument("--selection-sha256")
     args = parser.parse_args()
-    receipt = verify_package(args.package, args.selection, args.selection_sha256)
+    if bool(args.selection) != bool(args.selection_sha256):
+        parser.error("Provide both --selection and --selection-sha256 for a different package layout.")
+    try:
+        receipt = (verify_package(args.package, args.selection, args.selection_sha256) if args.selection
+                   else verify_phase8c(args.package))
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"{error}\n")
     path = args.package / "model-lab-receipt.json"
     with path.open("x", encoding="utf-8") as stream:
         json.dump(receipt, stream, indent=2)

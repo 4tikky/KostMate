@@ -34,10 +34,15 @@ export async function captureLab(path: string, hasV2: boolean) {
     let prepared: Extract<LabResponse, { kind: 'prepared' }> | undefined
     const predictions: unknown[] = []
     const errors: Record<string, string> = {}
+    const sessionEvents: { action: string; model: string }[] = []
     worker.onmessage = ({ data }: MessageEvent<LabResponse>) => {
       try {
         if (data.kind === 'prepared') prepared = data
         if (data.kind === 'error') errors[data.id ?? 'image'] = data.message
+        if (data.kind === 'progress' && data.stage === 'Running inference') {
+          sessionEvents.push({ action: 'run', model: data.id })
+        }
+        if (data.kind === 'sessionReleased') sessionEvents.push({ action: 'release', model: data.id })
         if (data.kind === 'prediction' && prepared) {
           const { raw, ...record } = data.result
           predictions.push({ ...record, output: encode(raw), detections: parseDetections(raw, output.shape, prepared.transform, .10) })
@@ -46,7 +51,7 @@ export async function captureLab(path: string, hasV2: boolean) {
           worker.terminate()
           if (!prepared?.tensor) throw new Error(errors.image ?? 'A controlled input tensor was not captured.')
           const { tensor, ...info } = prepared
-          resolve({ ...info, tensor: encode(tensor), predictions, errors })
+          resolve({ ...info, tensor: encode(tensor), predictions, errors, sessionEvents })
         }
       } catch (error) { worker.terminate(); reject(error) }
     }

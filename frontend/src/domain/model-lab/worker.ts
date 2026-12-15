@@ -18,6 +18,7 @@ export type LabResponse =
   | { kind: 'prepared'; imageSha256: string; transform: Transform; preprocessingMs: number; tensor?: Float32Array }
   | { kind: 'progress'; id: ModelId; stage: string }
   | { kind: 'prediction'; result: Prediction }
+  | { kind: 'sessionReleased'; id: ModelId }
   | { kind: 'error'; message: string; id?: ModelId }
   | { kind: 'done' }
 
@@ -54,7 +55,10 @@ async function compare({ image, models, capture }: LabRequest) {
         const prediction = { id: model.id, sha256: metadata.sha256, checkpointSha256: model.local?.checkpointSha256,
           sizeBytes: metadata.size_bytes, loadingMs, firstInferenceMs, inferenceMs, raw: result.data }
         scope.postMessage({ kind: 'prediction', result: prediction }, [result.data.buffer])
-      } finally { await session.release() }
+      } finally {
+        await session.release()
+        if (capture) scope.postMessage({ kind: 'sessionReleased', id: model.id })
+      }
     } catch (error) {
       scope.postMessage({ kind: 'error', id: model.id, message: error instanceof Error ? error.message : 'Model failed.' })
     }

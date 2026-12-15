@@ -76,3 +76,50 @@ The earlier apple, milk, egg, sunscreen and mixed-object cases make a useful dia
 - 106 Python tests and 18 frontend unit tests passed.
 - All 14 Chromium development E2E tests passed with one worker. The first run with two workers timed out in the existing mock Supabase inventory write retry case. It passed on the sequential rerun.
 - All three production-build browser tests passed against local Vite preview. They cover direct routes and asset routing, original V1 bytes and guest WASM scanning, and narrow and desktop layouts.
+
+## Complete the pinned Phase 8C package verification
+
+Place the seven original files together outside the repo, for example at
+`/workspace/shared/KostMate-V2-Verified-ONNX/`. The expected files are
+`v2n_finetuned.onnx`, `v2s_comparison.onnx`, `export_receipt.json`,
+`parity_results.json`, `raw_parity_results.json`, `selection.json`, and
+`benchmark_comparison.json`. All seven were unavailable during the follow-up
+Cloud run. No V2 artifact receipt, V2 smoke test result, or three-model browser
+parity report was produced.
+
+Use the installed CV Python environment from the repo root:
+
+```sh
+package=/workspace/shared/KostMate-V2-Verified-ONNX
+python -m scripts.verify_model_lab "$package"
+python -m scripts.model_lab_parity fixtures /tmp/kostmate-lab-cases
+(
+  cd frontend
+  node diagnostics/capture.mjs /tmp/kostmate-lab-cases/manifest.json /tmp/kostmate-lab-capture --model-lab "$package"
+  KOSTMATE_MODEL_LAB_PACKAGE="$package" npm run test:e2e -- --project=guest e2e/model-lab.spec.ts
+)
+python -m scripts.model_lab_parity compare /tmp/kostmate-lab-cases/manifest.json \
+  /tmp/kostmate-lab-capture /tmp/kostmate-lab-parity.json --package "$package"
+```
+
+The pinned intake command verifies the canonical selection digest, both
+original V2 checkpoint pins and the historical comparison linkage. It also
+records hashes for the prior parity reports as source evidence. The new
+Chromium report records model load, first inference and warm inference
+times, counts, class matches, minimum matched IoU, maximum confidence delta,
+unmatched detections, and run/release events. The gate still requires no
+unmatched detections, all matched IoUs ≥ 0.99, and every matched confidence
+delta ≤ 0.001. The smoke test expects rendered boxes at 0.10 for all models on
+a known diagnostic fixture. If the bundled illustration has no detections
+for a model, investigate the parity outputs and use a fixed, previously
+inspected diagnostic with `KOSTMATE_MODEL_LAB_SMOKE_IMAGE` to exercise overlays.
+
+The [independent evaluation guide](independent-evaluation.md) covers internet sourcing,
+licensing and provenance, reference-overlap screening, review, and sealing.
+
+Follow-up regressions passed 107 Python tests, 18 frontend unit tests, 14
+Chromium E2E tests, and three production-build browser checks. The artifact-gated
+three-model smoke test was skipped. A V1 check of the updated capture code
+verified load and warm inference timing, session release, and zero detection
+discrepancies on the four controlled cases. The production scanner regression
+observed only the pinned V1 ONNX request and no lab assets.

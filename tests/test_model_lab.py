@@ -7,10 +7,20 @@ from unittest.mock import patch
 
 from scripts.prepare_v2 import deterministic_json, digest
 from scripts.v2_benchmark import MODE
-from scripts.verify_model_lab import BENCHMARK, MODELS, verify_package
+from scripts.verify_model_lab import BENCHMARK, MODELS, verify_package, verify_phase8c
 
 
 class ModelLabReceiptTest(unittest.TestCase):
+    def test_phase8c_lists_every_missing_original_in_the_intake_folder(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            with self.assertRaises(FileNotFoundError) as error:
+                verify_phase8c(path)
+            for name in ("v2n_finetuned.onnx", "v2s_comparison.onnx", "export_receipt.json", "parity_results.json",
+                         "raw_parity_results.json", "selection.json", "benchmark_comparison.json"):
+                self.assertIn(str(path / name), str(error.exception))
+            self.assertFalse((path / "model-lab-receipt.json").exists())
+
     def test_checks_export_hashes_and_independently_pinned_selection(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary)
@@ -36,6 +46,8 @@ class ModelLabReceiptTest(unittest.TestCase):
                 self.assertEqual(receipt["models"][MODELS[1]]["checkpoint_sha256"], "2" * 64)
                 with self.assertRaisesRegex(ValueError, "selection SHA-256"):
                     verify_package(path, frozen, "0" * 64)
+                with self.assertRaisesRegex(ValueError, "original v2n_finetuned pin"):
+                    verify_package(path, frozen, pinned, checkpoint_pins={MODELS[0]: "0" * 64, MODELS[1]: "2" * 64})
                 models[MODELS[1]]["best_pt_sha256"] = "a" * 64
                 exports.write_text(json.dumps(dict(models=models)))
                 with self.assertRaisesRegex(ValueError, "lineage"):

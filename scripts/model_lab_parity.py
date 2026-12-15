@@ -57,6 +57,11 @@ def compare(manifest, captures, output, package=None):
             raise ValueError(f"Invalid browser input for {identifier}.")
         t = capture["transform"]
         transform = t["scale"], t["left"], t["top"], t["width"], t["height"]
+        events = capture.get("sessionEvents")
+        expected_events = [dict(action=action, model=model) for model in models for action in ("run", "release")]
+        if package and events != expected_events:
+            failures.append(dict(case=identifier, error="Missing or out-of-order browser session events",
+                                 expected=expected_events, actual=events))
         by_model = {record["id"]: record for record in capture["predictions"]}
         for model, session in runtime.items():
             record = by_model.get(model)
@@ -81,9 +86,17 @@ def compare(manifest, captures, output, package=None):
                     failures.append(dict(case=identifier, model=model, confidence=threshold, error="Detection discrepancy"))
                 thresholds[str(threshold)] = dict(python_count=len(reference), browser_count=len(browser),
                                                   python=describe(reference), browser=describe(browser),
+                                                  class_agreement=not matching["unmatched_a"] and not matching["unmatched_b"],
+                                                  minimum_matched_iou=min((pair["iou"] for pair in deltas), default=None),
+                                                  maximum_confidence_delta=max((pair["score_abs_difference"] for pair in deltas), default=None),
                                                   python_clipped_degenerate=removed, **matching)
+            timings = {name: record[name] for name in ("loadingMs", "firstInferenceMs", "inferenceMs")}
             records.append(dict(case=identifier, image_sha256=case["sha256"], input_tensor_sha256=digest(path),
                                 model=model, model_sha256=record["sha256"], chromium=capture["chromium"],
+                                browser_timing_ms=dict(model_loading=timings["loadingMs"],
+                                                       first_inference=timings["firstInferenceMs"],
+                                                       warm_inference=timings["inferenceMs"]),
+                                browser_session_events=events,
                                 transform=t, thresholds=thresholds, raw=raw_comparison(python_raw, browser_raw)))
     result = dict(schema=1, python_ort=ort.__version__, browser_provider="wasm", input_shape=INPUT_SHAPE,
                   output_shape=OUTPUT_SHAPE, matching_iou=.5, required_matched_iou=.99, max_score_delta=.001,

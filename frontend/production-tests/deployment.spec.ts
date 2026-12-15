@@ -45,6 +45,8 @@ test('production build keeps the original ONNX bytes and runs a guest scan on WA
   const errors: string[] = []
   const runtimeResponses = new Map<string, { status: number; mime?: string }>()
   const workers: string[] = []
+  const requests: string[] = []
+  page.on('request', request => requests.push(new URL(request.url()).pathname))
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
   page.on('pageerror', error => errors.push(error.message))
   page.on('worker', worker => workers.push(new URL(worker.url()).pathname))
@@ -90,6 +92,8 @@ test('production build keeps the original ONNX bytes and runs a guest scan on WA
   await expect(page.getByRole('button', { name: 'Banana', exact: true }).first()).toBeVisible()
   await expect(page.getByRole('navigation', { name: 'Mobile workspace' })).toBeVisible()
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  expect(requests.filter(path => path.endsWith('.onnx'))).toEqual([model])
+  expect(requests.some(path => /ModelLab-|v2n_finetuned|v2s_comparison|model-lab-receipt/.test(path))).toBe(false)
   expect(errors).toEqual([])
 })
 
